@@ -53,8 +53,12 @@ public class BinAbsInspector extends GhidraScript {
     }
 
     protected boolean analyzeFromAddress(Address entryAddress) {
-        Function entryFunction = GlobalState.flatAPI.getFunctionAt(entryAddress);
         if (entryAddress == null) {
+            Logging.error("Could not find entry function at " + entryAddress);
+            return false;
+        }
+        Function entryFunction = GlobalState.flatAPI.getFunctionAt(entryAddress);
+        if (entryFunction == null) {
             Logging.error("Could not find entry function at " + entryAddress);
             return false;
         }

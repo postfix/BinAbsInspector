@@ -274,7 +274,7 @@ public class MemoryCorruption {
                 if (!argAbsVal.getRegion().isHeap()) {
                     continue;
                 }
-                isCheckPasss |= checkDoubleFree(argAbsVal, address, context);
+                isCheckPasss &= checkDoubleFree(argAbsVal, address, context);
                 if (!isCheckPasss) { // stop checking once detected.
                     return isCheckPasss;
                 }
@@ -297,17 +297,17 @@ public class MemoryCorruption {
                 continue;
             }
             if (shouldCheckNullPointerArg(functionName, i)) {
-                isCheckPasss |= MemoryCorruption.checkNullPointerDereference(pKset, address, context, calleeFunc,
+                isCheckPasss &= MemoryCorruption.checkNullPointerDereference(pKset, address, context, calleeFunc,
                         TYPE_ARGS, i);
             }
             for (AbsVal argAbsVal : pKset) {
                 boolean hasUAF = false;
                 if (argAbsVal.getRegion().isHeap()) {
                     hasUAF = !checkUseAfterFree(argAbsVal, address, context, calleeFunc, TYPE_ARGS);
-                    isCheckPasss |= !hasUAF;
+                    isCheckPasss &= !hasUAF;
                 }
                 if (!hasUAF && !argAbsVal.getRegion().isGlobal()) {
-                    isCheckPasss |= checkOutOfBound(argAbsVal, address, context, calleeFunc, TYPE_ARGS);
+                    isCheckPasss &= checkOutOfBound(argAbsVal, address, context, calleeFunc, TYPE_ARGS);
                     if (!isCheckPasss) { // stop checking once detected;
                         return isCheckPasss;
                     }

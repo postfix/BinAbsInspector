@@ -1,6 +1,8 @@
 package com.bai.solver;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import ghidra.program.model.listing.Function;
 import java.util.ArrayList;
@@ -86,6 +88,54 @@ public class GraphTest  {
         callGraph.addEdge(f3, f4);
         System.out.println(callGraph.hasPath(f4, f1));
 
+    }
+
+    @Test
+    public void testDeleteEdgeAbsentNodesDoesNotInsert() {
+        Function f1 = Mockito.mock(Function.class);
+        Function f2 = Mockito.mock(Function.class);
+        Function f3 = Mockito.mock(Function.class);
+
+        int initialSum = callGraph.sum;
+        callGraph.deleteEdge(f1, f2);
+
+        assertEquals(initialSum, callGraph.sum);
+        assertFalse(callGraph.nodeToIdMap.containsKey(f1));
+        assertFalse(callGraph.nodeToIdMap.containsKey(f2));
+        assertFalse(callGraph.idToNodeMap.containsValue(f1));
+        assertFalse(callGraph.idToNodeMap.containsValue(f2));
+        assertFalse(callGraph.hasPath(f1, f2));
+
+        callGraph.addEdge(f1, f2);
+        int sumAfterAdd = callGraph.sum;
+        callGraph.deleteEdge(f1, f3);
+
+        assertEquals(sumAfterAdd, callGraph.sum);
+        assertFalse(callGraph.nodeToIdMap.containsKey(f3));
+        assertFalse(callGraph.idToNodeMap.containsValue(f3));
+        assertTrue(callGraph.hasPath(f1, f2));
+    }
+
+    @Test
+    public void testDeleteEdgePrunesIsolatedNodes() {
+        Function f1 = Mockito.mock(Function.class);
+        Function f2 = Mockito.mock(Function.class);
+
+        callGraph.addEdge(f1, f2);
+        assertTrue(callGraph.hasPath(f1, f2));
+
+        callGraph.deleteEdge(f1, f2);
+
+        assertFalse(callGraph.nodeToIdMap.containsKey(f1));
+        assertFalse(callGraph.nodeToIdMap.containsKey(f2));
+        assertFalse(callGraph.idToNodeMap.containsValue(f1));
+        assertFalse(callGraph.idToNodeMap.containsValue(f2));
+        assertFalse(callGraph.hasPath(f1, f2));
+
+        callGraph.addEdge(f1, f2);
+        assertTrue(callGraph.nodeToIdMap.containsKey(f1));
+        assertTrue(callGraph.nodeToIdMap.containsKey(f2));
+        assertTrue(callGraph.hasPath(f1, f2));
     }
 
 

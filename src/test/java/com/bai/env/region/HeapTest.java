@@ -1,12 +1,19 @@
 package com.bai.env.region;
 
 
+import com.bai.Utils;
 import com.bai.env.Context;
 import ghidra.program.model.address.Address;
+import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
 
 public class HeapTest {
+
+    @Before
+    public void setUp() {
+        Utils.mockArchitecture(true);
+    }
 
     @Test
     public void testGetHeap() {

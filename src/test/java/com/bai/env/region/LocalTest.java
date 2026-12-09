@@ -1,5 +1,6 @@
 package com.bai.env.region;
 
+import com.bai.Utils;
 import com.bai.util.Config;
 import com.bai.util.GlobalState;
 import ghidra.program.model.listing.Function;
@@ -11,6 +12,7 @@ public class LocalTest {
 
     @Before
     public void setUp() {
+        Utils.mockArchitecture(true);
         Config config = Mockito.mock(Config.class);
         GlobalState.config = config;
     }

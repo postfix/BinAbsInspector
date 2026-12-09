@@ -63,7 +63,7 @@ public class ContextTransitionTable {
         }
         TreeSet<long[]> callStringSet = transitionMap.get(callSite);
         if (callStringSet != null) {
-            Set<long[]> res = callStringSet.subSet(lower, upper);
+            Set<long[]> res = callStringSet.subSet(lower, true, upper, true);
             if (!res.isEmpty()) {
                 return res;
             }

@@ -164,7 +164,7 @@ public class Architecture {
                 boolean isThumb = GlobalState.currentProgram.getProgramContext().getRegisterValue(tMode, currentAddress)
                         .getUnsignedValue().testBit(0);
                 if (isThumb) {
-                    pcValue = currentAddress.getOffset() & 0xFFFFFFFCL + 4;
+                    pcValue = (currentAddress.getOffset() & 0xFFFFFFFCL) + 4;
                 } else {
                     pcValue = currentAddress.getOffset() + 8;
                 }

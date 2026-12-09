@@ -5,6 +5,7 @@ import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.AbsVal;
 import com.bai.env.Context;
+import com.bai.env.Interval;
 import com.bai.env.KSet;
 import com.bai.env.region.Global;
 import com.bai.env.region.Heap;
@@ -20,7 +21,11 @@ import com.microsoft.z3.Optimize;
 import com.microsoft.z3.Optimize.Handle;
 import com.microsoft.z3.Params;
 import com.microsoft.z3.Status;
+import ghidra.program.flatapi.FlatProgramAPI;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressRange;
+import ghidra.program.model.address.AddressRangeImpl;
+import ghidra.program.model.listing.InstructionStub;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.PcodeOp;
@@ -1089,6 +1094,114 @@ public class ConstraintSolverTest extends ARMProgramTestBase {
                 optimize.Check(z3Context.mkEq(expr1, expr2)), Status.SATISFIABLE
         );
 
+    }
+
+    @Test
+    public void testUnsatDefaultLowerBounds() {
+        FlatProgramAPI origFlatApi = GlobalState.flatAPI;
+        Address cbranchAddr = Utils.getDefaultAddress(0x1000);
+        SequenceNumber seq = new SequenceNumber(cbranchAddr, 0);
+        Varnode[] in = {
+                new Varnode(Utils.getDefaultAddress(0x1010), GlobalState.arch.getDefaultPointerSize()),
+                new Varnode(Utils.getConstantAddress(0), 1)
+        };
+        PcodeOp cbranchOp = new PcodeOp(seq, PcodeOp.CBRANCH, in, null);
+
+        InstructionStub cbranchInst = new InstructionStub() {
+            @Override
+            public PcodeOp[] getPcode() {
+                return new PcodeOp[]{cbranchOp};
+            }
+        };
+
+        FlatProgramAPI mockFlatApi = Mockito.mock(FlatProgramAPI.class);
+        Mockito.when(mockFlatApi.getAddressFactory()).thenReturn(origFlatApi.getAddressFactory());
+        Mockito.when(mockFlatApi.getInstructionAt(cbranchAddr)).thenReturn(cbranchInst);
+        GlobalState.flatAPI = mockFlatApi;
+        try {
+            ConstraintSolver constraintSolver = new ConstraintSolver();
+            com.microsoft.z3.Context solverZ3Ctx = constraintSolver.getZ3Context();
+
+            ALoc reg32 = Reg.getALoc("r0");
+            ALoc reg128 = ALoc.getALoc(Reg.getInstance(), 0x200, 16);
+            constraintSolver.getALocExprHashMap().put(reg32, solverZ3Ctx.mkBVConst("bv_32", 32));
+            constraintSolver.getALocExprHashMap().put(reg128, solverZ3Ctx.mkBVConst("bv_128", 128));
+
+            Map<ALoc, Interval> bounds = constraintSolver.solveBounds(cbranchAddr, true);
+
+            Interval interval32 = bounds.get(reg32);
+            Assert.assertNotNull(interval32);
+            Assert.assertFalse(interval32.isBig());
+            Assert.assertEquals(-(1L << 31), interval32.getLower());
+            Assert.assertEquals((1L << 31) - 1, interval32.getUpper());
+            Assert.assertTrue(interval32.getLower() <= interval32.getUpper());
+
+            Interval interval128 = bounds.get(reg128);
+            Assert.assertNotNull(interval128);
+            Assert.assertTrue(interval128.isBig());
+            Assert.assertEquals(BigInteger.ONE.shiftLeft(127).negate(), interval128.getLowerBig());
+            Assert.assertEquals(BigInteger.ONE.shiftLeft(127).subtract(BigInteger.ONE), interval128.getUpperBig());
+            Assert.assertTrue(interval128.getLowerBig().compareTo(interval128.getUpperBig()) <= 0);
+        } finally {
+            GlobalState.flatAPI = origFlatApi;
+        }
+    }
+
+    @Test
+    public void testInitializeStopsWhenNoInstructionAfterMaxAddress() {
+        FlatProgramAPI origFlatApi = GlobalState.flatAPI;
+        Address addr1 = Utils.getDefaultAddress(0x1000);
+        Address addr2 = Utils.getDefaultAddress(0x1004);
+
+        SequenceNumber seq = new SequenceNumber(addr2, 0);
+        Varnode[] in = {new Varnode(Utils.getConstantAddress(0x2000), GlobalState.arch.getDefaultPointerSize())};
+        Varnode out = new Varnode(Utils.getRegisterAddress(8), GlobalState.arch.getDefaultPointerSize());
+        PcodeOp copyOp = new PcodeOp(seq, PcodeOp.COPY, in, out);
+
+        InstructionStub inst1 = new InstructionStub() {
+            @Override
+            public Address getAddress() {
+                return addr1;
+            }
+
+            @Override
+            public PcodeOp[] getPcode() {
+                return new PcodeOp[0];
+            }
+        };
+
+        InstructionStub inst2 = new InstructionStub() {
+            @Override
+            public Address getAddress() {
+                return addr2;
+            }
+
+            @Override
+            public PcodeOp[] getPcode() {
+                return new PcodeOp[]{copyOp};
+            }
+        };
+
+        FlatProgramAPI mockFlatApi = Mockito.mock(FlatProgramAPI.class);
+        Mockito.when(mockFlatApi.getAddressFactory()).thenReturn(origFlatApi.getAddressFactory());
+        Mockito.when(mockFlatApi.getInstructionAt(addr1)).thenReturn(inst1);
+        Mockito.when(mockFlatApi.getInstructionAt(addr2)).thenReturn(inst2);
+        Mockito.when(mockFlatApi.getInstructionAfter(addr1)).thenReturn(inst2);
+        Mockito.when(mockFlatApi.getInstructionAfter(addr2)).thenReturn(null);
+        GlobalState.flatAPI = mockFlatApi;
+
+        Context mockContext = Mockito.mock(Context.class);
+        Mockito.when(mockContext.getValueBefore(Mockito.any(Address.class))).thenReturn(new AbsEnv());
+
+        try {
+            AddressRange range = new AddressRangeImpl(addr1, addr2);
+            ConstraintSolver constraintSolver = new ConstraintSolver();
+            constraintSolver.initialize(range, mockContext);
+            Assert.assertEquals(1, constraintSolver.getConstraints().length);
+            Assert.assertEquals("(= bv_0 #x00002000)", constraintSolver.getConstraints()[0].toString());
+        } finally {
+            GlobalState.flatAPI = origFlatApi;
+        }
     }
 
 }

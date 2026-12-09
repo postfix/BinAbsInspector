@@ -21,6 +21,7 @@ import com.microsoft.z3.Params;
 import com.microsoft.z3.Status;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressRange;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.math.BigInteger;
@@ -53,15 +54,23 @@ public class ConstraintSolver {
         this.context = context;
         Address cur = addressRange.getMinAddress();
         while (cur.getOffset() <= addressRange.getMaxAddress().getOffset()) {
+            Instruction curInst = GlobalState.flatAPI.getInstructionAt(cur);
+            if (curInst == null) {
+                break;
+            }
             AbsEnv tmpEnv = new AbsEnv(context.getValueBefore(cur));
-            PcodeOp[] opCodes = GlobalState.flatAPI.getInstructionAt(cur).getPcode();
-            Logging.debug("Address: " + cur + ": " + GlobalState.flatAPI.getInstructionAt(cur));
+            PcodeOp[] opCodes = curInst.getPcode();
+            Logging.debug("Address: " + cur + ": " + curInst);
             // forget unique Expr before process next instruction
             aLocExprHashMap.keySet().removeIf(aloc -> aloc.getRegion().isUnique());
             for (PcodeOp opCode : opCodes) {
                 visit(opCode, tmpEnv);
             }
-            cur = GlobalState.flatAPI.getInstructionAfter(cur).getAddress();
+            Instruction next = GlobalState.flatAPI.getInstructionAfter(cur);
+            if (next == null) {
+                break;
+            }
+            cur = next.getAddress();
         }
     }
 
@@ -115,7 +124,7 @@ public class ConstraintSolver {
             return 0L;
         } else {
             int bits = aLoc.getLen() * 8;
-            return bits == 64 ? Long.MIN_VALUE : (1L << (bits - 1));
+            return bits == 64 ? Long.MIN_VALUE : -(1L << (bits - 1));
         }
     }
 
@@ -135,7 +144,7 @@ public class ConstraintSolver {
             return BigInteger.ZERO;
         } else {
             int bits = aLoc.getLen() * 8;
-            return BigInteger.ONE.shiftLeft(bits - 1);
+            return BigInteger.ONE.shiftLeft(bits - 1).negate();
         }
     }
 

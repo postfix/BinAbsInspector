@@ -47,12 +47,13 @@ public class CWE78 extends CheckerBase {
             "execlp", new int[]{1, 2, 3, 4, 5}
     );
 
-    private void defineExecSignature(Function function, String name, int argCount) {
+    void defineExecSignature(Function function, String name, int argCount) {
         if (argCount == function.getParameters().length) {
             return;
         }
+        final int tid = GlobalState.currentProgram.startTransaction("define signature");
+        boolean commit = false;
         try {
-            final int tid = GlobalState.currentProgram.startTransaction("define signature");
             FunctionDefinitionDataType signature = new FunctionDefinitionDataType(name);
             ArrayList<ParameterDefinitionImpl> paramList = new ArrayList<>();
             for (int i = 0; i < argCount; i++) {
@@ -67,9 +68,11 @@ public class CWE78 extends CheckerBase {
                     SourceType.USER_DEFINED
             );
             cmd.applyTo(GlobalState.currentProgram, TaskMonitor.DUMMY);
-            GlobalState.currentProgram.endTransaction(tid, true);
+            commit = true;
         } catch (Exception e) {
             Logging.warn("Fail to define signature for " + name);
+        } finally {
+            GlobalState.currentProgram.endTransaction(tid, commit);
         }
     }
 

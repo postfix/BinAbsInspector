@@ -118,8 +118,11 @@ public abstract class GraphBase<T> {
      * @param to the destination node's value
      */
     public void deleteEdge(T from, T to) {
-        Node src = getNode(from);
-        Node dst = getNode(to);
+        Node src = nodeMap.get(from);
+        Node dst = nodeMap.get(to);
+        if (src == null || dst == null) {
+            return;
+        }
 
         if (src.out.remove(to)) {
             changed = true;
@@ -128,14 +131,18 @@ public abstract class GraphBase<T> {
             changed = true;
         }
         if (src.out.isEmpty() && src.in.isEmpty()) {
-            idToNodeMap.remove(nodeToIdMap.get(src));
-            nodeToIdMap.remove(src);
-            nodeMap.remove(src);
+            Integer srcId = nodeToIdMap.remove(from);
+            if (srcId != null) {
+                idToNodeMap.remove(srcId);
+            }
+            nodeMap.remove(from);
         }
         if (dst.out.isEmpty() && dst.in.isEmpty()) {
-            idToNodeMap.remove(nodeToIdMap.get(dst));
-            nodeToIdMap.remove(dst);
-            nodeMap.remove(dst);
+            Integer dstId = nodeToIdMap.remove(to);
+            if (dstId != null) {
+                idToNodeMap.remove(dstId);
+            }
+            nodeMap.remove(to);
         }
     }
 

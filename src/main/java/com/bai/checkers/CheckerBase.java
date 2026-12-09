@@ -74,6 +74,9 @@ public abstract class CheckerBase {
         KSet res = null;
         for (ALoc aLoc : getParamALocs(function, paramIdx, absEnv)) {
             KSet tmp = absEnv.get(aLoc);
+            if (tmp == null) {
+                continue;
+            }
             if (res == null) {
                 res = tmp;
             } else {
