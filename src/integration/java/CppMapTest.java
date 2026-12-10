@@ -42,7 +42,7 @@ public class CppMapTest extends IntegrationTestBase {
         Context mainContext = Context.getContext(mainFunction).get(0);
         AbsEnv absEnv = mainContext.getValueBefore(GlobalState.flatAPI.toAddr(0x10904));
         KSet r0KSet = absEnv.get(Reg.getALoc("r1"));
-        assert r0KSet.iterator().next().getRegion().isHeap();
+        Assert.assertTrue(r0KSet.iterator().next().getRegion().isHeap());
         Heap heap = (Heap) r0KSet.iterator().next().getRegion();
         Assert.assertEquals(heap.getAllocAddress().getOffset(), 0x10854);
     }

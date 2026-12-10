@@ -13,6 +13,7 @@ import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import com.bai.util.ARMProgramTestBase;
+import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -44,11 +45,11 @@ public class ReallocFunctionTest extends ARMProgramTestBase {
         ExternalFunctionBase reallocFunc = new ReallocFunction();
         reallocFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockRealloc);
 
-        assert inOutEnv.get(arg0ALoc).isSingleton();
+        Assert.assertTrue(inOutEnv.get(arg0ALoc).isSingleton());
         KSet ptrKSet = inOutEnv.get(arg0ALoc);
         for (AbsVal ptr : ptrKSet) {
             Heap heap = (Heap) ptr.getRegion();
-            assert heap.getSize() == 0x400;
+            Assert.assertEquals(0x400L, heap.getSize());
         }
 
     }

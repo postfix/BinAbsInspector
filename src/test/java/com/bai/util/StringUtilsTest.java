@@ -33,7 +33,7 @@ public class StringUtilsTest extends ARMProgramTestBase {
         AbsEnv inOutEnv = new AbsEnv();
 
         int res = StringUtils.strlen(ptrAbsVal, inOutEnv);
-        assert res == 5;
+        Assert.assertEquals(5, res);
 
         inOutEnv = new AbsEnv();
         Context mockContext = Mockito.mock(Context.class);
@@ -44,13 +44,13 @@ public class StringUtilsTest extends ARMProgramTestBase {
         inOutEnv.set(ptrALoc, new KSet(32).insert(new AbsVal(0x4645)), true);
         ptrAbsVal = new AbsVal(heap, 0x3000);
         res = StringUtils.strlen(ptrAbsVal, inOutEnv);
-        assert res == 6;
+        Assert.assertEquals(6, res);
 
         ptrALoc = ALoc.getALoc(heap, 0x3008, 8);
         inOutEnv.set(ptrALoc, new KSet(64).insert(new AbsVal(BigInteger.valueOf(0xCCBBAAL))), true);
         ptrAbsVal = new AbsVal(heap, 0x3008);
         res = StringUtils.strlen(ptrAbsVal, inOutEnv);
-        assert res == 3;
+        Assert.assertEquals(3, res);
     }
 
     @Test
@@ -69,7 +69,7 @@ public class StringUtilsTest extends ARMProgramTestBase {
         AbsEnv inOutEnv = new AbsEnv();
 
         int res = StringUtils.indexOf(ptrAbsVal, 'C', inOutEnv);
-        assert res == 2;
+        Assert.assertEquals(2, res);
 
         inOutEnv = new AbsEnv();
         Context mockContext = Mockito.mock(Context.class);
@@ -80,13 +80,13 @@ public class StringUtilsTest extends ARMProgramTestBase {
         inOutEnv.set(ptrALoc, new KSet(32).insert(new AbsVal(0x4645)), true);
         ptrAbsVal = new AbsVal(heap, 0x3000);
         res = StringUtils.indexOf(ptrAbsVal, 'F', inOutEnv);
-        assert res == 5;
+        Assert.assertEquals(5, res);
 
         ptrALoc = ALoc.getALoc(heap, 0x3008, 8);
         inOutEnv.set(ptrALoc, new KSet(64).insert(new AbsVal(BigInteger.valueOf(0xCCBBAAL))), true);
         ptrAbsVal = new AbsVal(heap, 0x3008);
         res = StringUtils.indexOf(ptrAbsVal, 'A', inOutEnv);
-        assert res == -1;
+        Assert.assertEquals(-1, res);
     }
 
     @Test

@@ -37,6 +37,12 @@ public abstract class CheckerBase {
     public static List<ALoc> getParamALocs(Function function, int paramIdx, AbsEnv absEnv) {
         List<ALoc> res = new ArrayList<>();
         Parameter parameter = function.getParameter(paramIdx);
+        if (parameter == null && function.isThunk()) {
+            Function thunked = function.getThunkedFunction(true);
+            if (thunked != null) {
+                parameter = thunked.getParameter(paramIdx);
+            }
+        }
         if (parameter == null) {
             return res;
         }

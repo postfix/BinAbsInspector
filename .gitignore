@@ -14,3 +14,7 @@ gradle.properties
 .editorconfig
 /src/integration/resources/binaries
 /out/
+lib/*.jar
+!lib/com.microsoft.z3.jar
+!lib/forms_rt.jar
+!lib/javimmutable-collections-2.4.1.jar

@@ -990,7 +990,7 @@ public class ConstraintSolverTest extends ARMProgramTestBase {
 
         ConstraintSolver constraintSolver = new ConstraintSolver();
         constraintSolver.visit_LOAD(pcode, tmpEnv);
-        assert tmpEnv.get(Reg.getALoc("r1")).isTop();
+        Assert.assertTrue(tmpEnv.get(Reg.getALoc("r1")).isTop());
         Expr constraint = constraintSolver.getALocExprHashMap().get(Reg.getALoc("r1"));
         Assert.assertEquals(constraint.toString(), "bv_0");
 
@@ -998,7 +998,7 @@ public class ConstraintSolverTest extends ARMProgramTestBase {
         tmpEnv = new AbsEnv();
         constraintSolver = new ConstraintSolver();
         constraintSolver.visit_LOAD(pcode, tmpEnv);
-        assert tmpEnv.get(Reg.getALoc("r1")).isBot();
+        Assert.assertTrue(tmpEnv.get(Reg.getALoc("r1")).isBot());
         constraint = constraintSolver.getALocExprHashMap().get(Reg.getALoc("r1"));
         Assert.assertEquals(constraint.toString(), "bv_0");
 
@@ -1020,9 +1020,9 @@ public class ConstraintSolverTest extends ARMProgramTestBase {
         constraintSolver = new ConstraintSolver();
         constraintSolver.visit_LOAD(pcode, tmpEnv);
         KSet r1Kset = tmpEnv.get(Reg.getALoc("r1"));
-        assert r1Kset.isSingleton();
+        Assert.assertTrue(r1Kset.isSingleton());
         AbsVal absVal = r1Kset.getInnerSet().iterator().next();
-        assert absVal.getValue() == 0x11223344L;
+        Assert.assertEquals(0x11223344L, absVal.getValue());
 
         optimize = constraintSolver.getOptimize();
         z3Context = constraintSolver.getZ3Context();
@@ -1058,16 +1058,16 @@ public class ConstraintSolverTest extends ARMProgramTestBase {
         ConstraintSolver constraintSolver = new ConstraintSolver();
         constraintSolver.visit_STORE(pcode, tmpEnv);
         KSet r0KSet = tmpEnv.get(Reg.getALoc("r0"));
-        assert r0KSet.isTop();
+        Assert.assertTrue(r0KSet.isTop());
         // generate no constraint.
-        assert constraintSolver.getConstraints().length == 0;
+        Assert.assertEquals(0, constraintSolver.getConstraints().length);
 
         // r0 -> BOT
         tmpEnv = new AbsEnv();
         constraintSolver = new ConstraintSolver();
         constraintSolver.visit_STORE(pcode, tmpEnv);
         // generate no constraint.
-        assert constraintSolver.getConstraints().length == 0;
+        Assert.assertEquals(0, constraintSolver.getConstraints().length);
 
         // str r1, [0x3000]
         // r1->[(Global, 0x11223344)]

@@ -4,6 +4,7 @@ import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import ghidra.program.model.listing.Program;
 import java.io.File;
+import org.junit.Assert;
 import org.junit.Test;
 
 
@@ -33,12 +34,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x104dc};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -50,12 +51,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x100844};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -67,12 +68,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x1129d};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -84,12 +85,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x4011a3};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -128,12 +129,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x105a4};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -145,12 +146,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x100964};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -162,12 +163,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x112d5};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -179,12 +180,12 @@ public class CWE78Test extends IntegrationTestBase {
         analyzeFromMain(program);
         CWE78 cwe78Checker = new CWE78();
         boolean result = cwe78Checker.check();
-        assert result;
-        assert Logging.getCWEReports().size() == 1;
+        Assert.assertTrue(result);
+        Assert.assertEquals(1, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x40124b};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = cwe78Checker.getNewReport("").setAddress(GlobalState.flatAPI.toAddr(addr));
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 }

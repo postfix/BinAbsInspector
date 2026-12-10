@@ -1,0 +1,19 @@
+# Digest-pinned cross-compiler fixture builder for Gate G0b/G1/G3/G4 qualification.
+# Emits deterministic ELF64, PE64, and PE32 fixture binaries into /out/build/fixtures/<profile_id>/.
+FROM docker.io/library/debian@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+        gcc \
+        libc6-dev \
+        gcc-mingw-w64-x86-64 \
+        gcc-mingw-w64-i686 \
+        binutils \
+        coreutils \
+    && rm -rf /var/lib/apt/lists/* \
+    && gcc --version \
+    && x86_64-w64-mingw32-gcc --version \
+    && i686-w64-mingw32-gcc --version
+
+WORKDIR /src
+ENTRYPOINT ["/bin/bash"]

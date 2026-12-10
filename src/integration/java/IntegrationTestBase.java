@@ -19,6 +19,7 @@ import com.bai.util.Logging;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.Assert;
 import org.junit.BeforeClass;
 
 public abstract class IntegrationTestBase extends AbstractGhidraHeadlessIntegrationTest {
@@ -52,7 +53,7 @@ public abstract class IntegrationTestBase extends AbstractGhidraHeadlessIntegrat
 
     protected void analyzeFromMain(Program program) {
         List<Function> functions = program.getListing().getGlobalFunctions("main");
-        assert functions.size() == 1 : "Multiple functions with the name \"main\"";
+        Assert.assertEquals("Multiple functions with the name \"main\"", 1, functions.size());
         Function mainFunction = functions.get(0);
         InterSolver solver = new InterSolver(mainFunction, true);
         solver.run();

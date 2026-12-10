@@ -8,6 +8,7 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Program;
 import java.io.File;
 import java.util.Map;
+import org.junit.Assert;
 import org.junit.Test;
 
 /**
@@ -59,17 +60,17 @@ public class StrippedStaticTest extends IntegrationTestBase {
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x40019b)))
                 .get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE787, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x400206);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x4001d6))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE125, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x400286);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x40022e))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE119, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
     }
 
 }

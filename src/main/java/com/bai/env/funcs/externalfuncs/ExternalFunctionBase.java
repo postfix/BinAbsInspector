@@ -143,6 +143,12 @@ public abstract class ExternalFunctionBase {
     public static List<ALoc> getParamALocs(Function function, int paramIdx, AbsEnv absEnv) {
         List<ALoc> res = new ArrayList<>();
         Parameter parameter = function.getParameter(paramIdx);
+        if (parameter == null && function.isThunk()) {
+            Function thunked = function.getThunkedFunction(true);
+            if (thunked != null) {
+                parameter = thunked.getParameter(paramIdx);
+            }
+        }
         if (parameter == null) {
             return res;
         }
@@ -246,7 +252,14 @@ public abstract class ExternalFunctionBase {
      * @return the ALoc.
      */
     public static ALoc getReturnALoc(Function function, boolean useDefaultPointerSize) {
-        Optional<Parameter> parameterOptional = Optional.of(function.getReturn());
+        Parameter returnParam = function.getReturn();
+        if (returnParam == null && function.isThunk()) {
+            Function thunked = function.getThunkedFunction(true);
+            if (thunked != null) {
+                returnParam = thunked.getReturn();
+            }
+        }
+        Optional<Parameter> parameterOptional = Optional.ofNullable(returnParam);
         ALoc aLoc;
         if (useDefaultPointerSize) {
             aLoc = parameterOptional.map(Parameter::getRegister)

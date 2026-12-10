@@ -7,6 +7,7 @@ import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Program;
 import java.io.File;
 import java.util.Map;
+import org.junit.Assert;
 import org.junit.Test;
 
 /**
@@ -55,18 +56,18 @@ public class CWE119_125_787_Test extends IntegrationTestBase {
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x104c4)))
                 .get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE787, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x1055c);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x10528))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE125, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x105f4);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x105a0))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE119, "", "").setContext(context).setAddress(address);
         Logging.debug(context.toString());
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
     }
 
     @Test
@@ -81,17 +82,17 @@ public class CWE119_125_787_Test extends IntegrationTestBase {
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x1008e8)))
                 .get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE125, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x1008bc);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x100894))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE787, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x100998);
         context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         expect = new CWEReport(MemoryCorruption.CWE119, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
     }
 
     @Test
@@ -106,17 +107,17 @@ public class CWE119_125_787_Test extends IntegrationTestBase {
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x401166)))
                 .get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE787, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x4011d1);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x4011a1))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE125, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x40124f);
         context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         expect = new CWEReport(MemoryCorruption.CWE119, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
     }
 
     @Test
@@ -131,17 +132,17 @@ public class CWE119_125_787_Test extends IntegrationTestBase {
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x1122d)))
                 .get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE787, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x1129b);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x1126b))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE125, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
 
         address = GlobalState.flatAPI.toAddr(0x1133a);
         context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x112c7))).get(0);
         expect = new CWEReport(MemoryCorruption.CWE119, "", "").setContext(context).setAddress(address);
-        assert cweReportMap.containsKey(expect);
+        Assert.assertTrue(cweReportMap.containsKey(expect));
     }
 
 }

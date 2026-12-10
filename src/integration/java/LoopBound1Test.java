@@ -7,6 +7,7 @@ import com.bai.env.region.Reg;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import java.io.File;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -79,7 +80,7 @@ public class LoopBound1Test {
             Logging.debug(absEnv.toString());
             Logging.debug(r1KSet.toString());
             for (AbsVal absVal : r1KSet) {
-                assert absVal.getValue() <= 9 && absVal.getValue() >= 2;
+                Assert.assertTrue(absVal.getValue() <= 9 && absVal.getValue() >= 2);
             }
         }
 
@@ -93,10 +94,10 @@ public class LoopBound1Test {
             Logging.debug(r1KSet.toString());
             Logging.debug(r2KSet.toString());
             for (AbsVal absVal : r1KSet) {
-                assert absVal.getValue() >= 0 && absVal.getValue() <= 9;
+                Assert.assertTrue(absVal.getValue() >= 0 && absVal.getValue() <= 9);
             }
             for (AbsVal absVal : r2KSet) {
-                assert absVal.getValue() >= 0 && absVal.getValue() <= 4;
+                Assert.assertTrue(absVal.getValue() >= 0 && absVal.getValue() <= 4);
             }
         }
     }
@@ -135,10 +136,10 @@ public class LoopBound1Test {
             KSet rsiKSet = absEnv.get(Reg.getALoc("RSI"));
             KSet rdxKSet = absEnv.get(Reg.getALoc("RDX"));
             for (AbsVal absVal : rsiKSet) {
-                assert absVal.getValue() >= 0 && absVal.getValue() <= 9;
+                Assert.assertTrue(absVal.getValue() >= 0 && absVal.getValue() <= 9);
             }
             for (AbsVal absVal : rdxKSet) {
-                assert absVal.getValue() >= 0 && absVal.getValue() <= 4;
+                Assert.assertTrue(absVal.getValue() >= 0 && absVal.getValue() <= 4);
             }
         }
     }

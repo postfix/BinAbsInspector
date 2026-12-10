@@ -14,6 +14,7 @@ import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import java.util.Iterator;
+import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -39,12 +40,12 @@ public class AllocFunctionTest extends ARMProgramTestBase {
         ExternalFunctionBase allocFunc = new MallocFunction();
         allocFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockMalloc);
 
-        assert inOutEnv.get(r0ALoc).isSingleton();
+        Assert.assertTrue(inOutEnv.get(r0ALoc).isSingleton());
         Iterator<AbsVal> iterator = inOutEnv.get(r0ALoc).getInnerSet().iterator();
         AbsVal absVal = iterator.next();
-        assert absVal.getRegion().isHeap();
+        Assert.assertTrue(absVal.getRegion().isHeap());
         Heap heap = (Heap) absVal.getRegion();
-        assert heap.getSize() == 0x1000;
+        Assert.assertEquals(0x1000L, heap.getSize());
     }
 
     @Test
@@ -71,11 +72,11 @@ public class AllocFunctionTest extends ARMProgramTestBase {
         ExternalFunctionBase allocFunc = new CallocFunction();
         allocFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockCalloc);
 
-        assert inOutEnv.get(arg0ALoc).isSingleton();
+        Assert.assertTrue(inOutEnv.get(arg0ALoc).isSingleton());
         Iterator<AbsVal> iterator = inOutEnv.get(arg0ALoc).getInnerSet().iterator();
         AbsVal absVal = iterator.next();
-        assert absVal.getRegion().isHeap();
+        Assert.assertTrue(absVal.getRegion().isHeap());
         Heap heap = (Heap) absVal.getRegion();
-        assert heap.getSize() == 0x4000;
+        Assert.assertEquals(0x4000L, heap.getSize());
     }
 }

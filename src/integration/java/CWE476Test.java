@@ -6,6 +6,7 @@ import com.bai.util.Logging;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Program;
 import java.io.File;
+import org.junit.Assert;
 import org.junit.Test;
 
 /**
@@ -41,7 +42,7 @@ public class CWE476Test extends IntegrationTestBase {
         Address address = GlobalState.flatAPI.toAddr(0x10444);
         Context context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE476, "", "").setContext(context).setAddress(address);
-        assert Logging.getCWEReports().containsKey(expect);
+        Assert.assertTrue(Logging.getCWEReports().containsKey(expect));
     }
 
     @Test
@@ -54,7 +55,7 @@ public class CWE476Test extends IntegrationTestBase {
         Address address = GlobalState.flatAPI.toAddr(0x10075c);
         Context context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE476, "", "").setContext(context).setAddress(address);
-        assert Logging.getCWEReports().containsKey(expect);
+        Assert.assertTrue(Logging.getCWEReports().containsKey(expect));
     }
 
     @Test
@@ -67,7 +68,7 @@ public class CWE476Test extends IntegrationTestBase {
         Address address = GlobalState.flatAPI.toAddr(0x100682);
         Context context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE476, "", "").setContext(context).setAddress(address);
-        assert Logging.getCWEReports().containsKey(expect);
+        Assert.assertTrue(Logging.getCWEReports().containsKey(expect));
     }
 
     @Test
@@ -80,6 +81,6 @@ public class CWE476Test extends IntegrationTestBase {
         Address address = GlobalState.flatAPI.toAddr(0x10570);
         Context context = Context.getContext(GlobalState.flatAPI.getGlobalFunctions("main").get(0)).get(0);
         CWEReport expect = new CWEReport(MemoryCorruption.CWE476, "", "").setContext(context).setAddress(address);
-        assert Logging.getCWEReports().containsKey(expect);
+        Assert.assertTrue(Logging.getCWEReports().containsKey(expect));
     }
 }

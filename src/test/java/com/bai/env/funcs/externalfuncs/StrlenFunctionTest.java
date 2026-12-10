@@ -14,6 +14,7 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.IntegerDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
+import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -41,7 +42,7 @@ public class StrlenFunctionTest extends ARMProgramTestBase {
         strlenFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrlen);
 
         KSet expect = new KSet(32).insert(new AbsVal(6));
-        assert inOutEnv.get(Reg.getALoc("r0")).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(Reg.getALoc("r0")));
     }
 
 }

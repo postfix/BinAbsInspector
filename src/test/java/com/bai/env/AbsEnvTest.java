@@ -4,6 +4,7 @@ import com.bai.env.region.Unique;
 import com.bai.util.Config;
 import com.bai.util.GlobalState;
 import com.bai.Utils;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -31,11 +32,11 @@ public class AbsEnvTest {
         KSet k2 = new KSet(32).insert(new AbsVal(0xBBBBBBBBL));
         absEnv.set(a2, k2, true);
 
-        assert absEnv.getEnvMap().getValueOr(a2, bot).equals(k2);
+        Assert.assertEquals(k2, absEnv.getEnvMap().getValueOr(a2, bot));
 
         // fully overwrite, strong update bot
         absEnv.set(a1, new KSet(32), true);
-        assert absEnv.getEnvMap().size() == 0;
+        Assert.assertEquals(0, absEnv.getEnvMap().size());
 
         // fully overwrite, weak update
         absEnv.set(a1, k1, true);
@@ -43,7 +44,7 @@ public class AbsEnvTest {
         KSet expect = new KSet(32)
                 .insert(new AbsVal(0xAAAAAAAAL))
                 .insert(new AbsVal(0xBBBBBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2, bot));
     }
 
     @Test
@@ -63,40 +64,40 @@ public class AbsEnvTest {
         absEnv.set(a2, k2, true);
         ALoc a0t2 = ALoc.getALoc(Unique.getInstance(), 0, 2);
         KSet expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         ALoc a2t4 = ALoc.getALoc(Unique.getInstance(), 2, 2);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a2t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t4, bot));
 
         ALoc a4t6 = ALoc.getALoc(Unique.getInstance(), 4, 2);
         expect = new KSet(16).insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a4t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a4t6, bot));
 
         // strong update bot
         absEnv = new AbsEnv();
         absEnv.set(a1, k1, true);
         absEnv.set(a2, bot, true);
-        assert absEnv.getEnvMap().findEntry(a0t2).isEmpty();
-        assert absEnv.getEnvMap().findEntry(a2t4).isEmpty();
+        Assert.assertTrue(absEnv.getEnvMap().findEntry(a0t2).isEmpty());
+        Assert.assertTrue(absEnv.getEnvMap().findEntry(a2t4).isEmpty());
 
         expect = new KSet(16).insert(new AbsVal(0xAAAA));
-        assert absEnv.getEnvMap().getValueOr(a4t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a4t6, bot));
 
         // weak update
         absEnv = new AbsEnv();
         absEnv.set(a1, k1, true);
         absEnv.set(a2, k2, false);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(16)
                 .insert(new AbsVal(0xBBBBL))
                 .insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a2t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t4, bot));
 
         expect = new KSet(16).insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a4t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a4t6, bot));
     }
 
     @Test
@@ -116,30 +117,30 @@ public class AbsEnvTest {
         absEnv.set(a2, k2, true);
         ALoc a0t2 = ALoc.getALoc(Unique.getInstance(), 0, 2);
         KSet expect = new KSet(16).insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         ALoc a2t4 = ALoc.getALoc(Unique.getInstance(), 2, 2);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a2t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t4, bot));
 
         ALoc a4t6 = ALoc.getALoc(Unique.getInstance(), 4, 2);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a4t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a4t6, bot));
 
         // weak update
         absEnv = new AbsEnv();
         absEnv.set(a1, k1, true);
         absEnv.set(a2, k2, false);
         expect = new KSet(16).insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(16)
                 .insert(new AbsVal(0xBBBBL))
                 .insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a2t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t4, bot));
 
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a4t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a4t6, bot));
     }
 
     @Test
@@ -160,30 +161,30 @@ public class AbsEnvTest {
 
         ALoc a0t2 = ALoc.getALoc(Unique.getInstance(), 0, 2);
         KSet expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         ALoc a2t6 = ALoc.getALoc(Unique.getInstance(), 2, 6);
         expect = new KSet(32).insert(new AbsVal(0xBBBBBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a2t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t6, bot));
 
         ALoc a6t8 = ALoc.getALoc(Unique.getInstance(), 6, 8);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a6t8, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a6t8, bot));
 
         // weak update
         absEnv = new AbsEnv();
         absEnv.set(a1, k1, true);
         absEnv.set(a2, k2, false);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(32)
                 .insert(new AbsVal(0xBBBBBBBBL))
                 .insert(new AbsVal(0xAAAAAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a2t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t6, bot));
 
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a6t8, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a6t8, bot));
     }
 
     @Test
@@ -204,30 +205,30 @@ public class AbsEnvTest {
 
         ALoc a0t2 = ALoc.getALoc(Unique.getInstance(), 0, 2);
         KSet expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         ALoc a2t6 = ALoc.getALoc(Unique.getInstance(), 2, 6);
         expect = new KSet(32).insert(new AbsVal(0xAAAAAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a2t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t6, bot));
 
         ALoc a6t8 = ALoc.getALoc(Unique.getInstance(), 6, 8);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a6t8, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a6t8, bot));
 
         // weak update
         absEnv = new AbsEnv();
         absEnv.set(a1, k1, true);
         absEnv.set(a2, k2, false);
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(32)
                 .insert(new AbsVal(0xBBBBBBBBL))
                 .insert(new AbsVal(0xAAAAAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a2t6, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t6, bot));
 
         expect = new KSet(16).insert(new AbsVal(0xBBBBL));
-        assert absEnv.getEnvMap().getValueOr(a6t8, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a6t8, bot));
     }
 
     @Test
@@ -254,12 +255,12 @@ public class AbsEnvTest {
         // strong update
         absEnv.set(a4, k4, true);
         KSet expect = new KSet(16).insert(new AbsVal(0xDDDDL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(8).insert(new AbsVal(0xDDL));
-        assert absEnv.getEnvMap().getValueOr(a2t3, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t3, bot));
 
-        assert absEnv.getEnvMap().getValueOr(a3t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a3t4, bot));
 
         // weak update
         absEnv = new AbsEnv();
@@ -272,17 +273,17 @@ public class AbsEnvTest {
         expect = new KSet(16)
                 .insert(new AbsVal(0xDDDDL))
                 .insert(new AbsVal(0xAAAAL));
-        assert absEnv.getEnvMap().getValueOr(a0t2, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a0t2, bot));
 
         expect = new KSet(8)
                 .insert(new AbsVal(0xDDL))
                         .insert(new AbsVal(0xBBL));
-        assert absEnv.getEnvMap().getValueOr(a2t3, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a2t3, bot));
 
         expect = new KSet(8)
                 .insert(new AbsVal(0xDDL))
                 .insert(new AbsVal(0xCCL));
-        assert absEnv.getEnvMap().getValueOr(a3t4, bot).equals(expect);
+        Assert.assertEquals(expect, absEnv.getEnvMap().getValueOr(a3t4, bot));
     }
 
     @Test
@@ -296,7 +297,7 @@ public class AbsEnvTest {
 
         absEnv.set(a1, k1, true);
         KSet expect = new KSet(32).insert(new AbsVal(0xAAAAAAAAL));
-        assert absEnv.get(a1).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a1));
     }
 
     @Test
@@ -311,7 +312,7 @@ public class AbsEnvTest {
         absEnv.set(a1, k1, true);
         ALoc a2 = ALoc.getALoc(Unique.getInstance(), 0, 4);
         KSet expect = new KSet(32);
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
     }
 
     @Test
@@ -326,7 +327,7 @@ public class AbsEnvTest {
         absEnv.set(a1, k1, true);
         ALoc a2 = ALoc.getALoc(Unique.getInstance(), 2, 4);
         KSet expect = new KSet(32);
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
     }
 
     @Test
@@ -342,19 +343,19 @@ public class AbsEnvTest {
 
         ALoc a2 = ALoc.getALoc(Unique.getInstance(), 0, 8);
         KSet expect = new KSet(64);
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
 
         // AAAAAAAA--------
         // ^^^^^^^^^^^^^^^^
         a2 = ALoc.getALoc(Unique.getInstance(), 2, 8);
         expect = new KSet(64);
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
 
         // ----AAAAAAAA
         // ^^^^^^^^^^^^
         a2 = ALoc.getALoc(Unique.getInstance(), 0, 6);
         expect = new KSet(48);
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
 
 
     }
@@ -371,7 +372,7 @@ public class AbsEnvTest {
 
         ALoc a2 = ALoc.getALoc(Unique.getInstance(), 2, 4);
         KSet expect = new KSet(32).insert(new AbsVal(0xAAAAAAAAL));
-        assert absEnv.get(a2).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a2));
     }
 
     @Test
@@ -394,7 +395,7 @@ public class AbsEnvTest {
 
         ALoc a4 = ALoc.getALoc(Unique.getInstance(), 0, 4);
         KSet expect = new KSet(32).insert(new AbsVal(0xCCBBAAAAL));
-        assert absEnv.get(a4).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a4));
 
         Utils.mockArchitecture(false);
         // big endian
@@ -405,6 +406,6 @@ public class AbsEnvTest {
         absEnv.set(a3t4, k3, true);
 
         expect = new KSet(32).insert(new AbsVal(0xAAAABBCCL));
-        assert absEnv.get(a4).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(a4));
     }
 }

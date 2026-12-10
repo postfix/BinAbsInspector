@@ -1,28 +1,16 @@
-// Builds a Ghidra Extension for a given Ghidra installation.
+// Builds the BinAbsInspector Ghidra Extension and coordinates future pure-Java subprojects.
 //
-// An absolute path to the Ghidra installation directory must be supplied either by setting the 
-// GHIDRA_INSTALL_DIR environment variable or Gradle project property:
-//
-//     > export GHIDRA_INSTALL_DIR=<Absolute path to Ghidra> 
-//     > gradle
-//
-//         or
-//
-//     > gradle -PGHIDRA_INSTALL_DIR=<Absolute path to Ghidra>
-//
-// Gradle should be invoked from the directory of the project to build.  Please see the
-// application.gradle.version property in <GHIDRA_INSTALL_DIR>/Ghidra/application.properties
-// for the correction version of Gradle to use for the Ghidra installation you specify.
+// Supply GHIDRA_INSTALL_DIR (environment variable or -PGHIDRA_INSTALL_DIR=...) for root extension tasks.
+// Pure-Java subprojects (:contract, :supervisor) build and test without GHIDRA_INSTALL_DIR.
+
+import java.security.MessageDigest
 
 plugins {
-	id("net.ltgt.errorprone") version "2.0.2"
-	id "com.coditory.integration-test" version "1.3.0"
-	id "jacoco"
+	id 'net.ltgt.errorprone' version '5.2.0' apply false
+	id 'org.cyclonedx.bom' version '3.6.1' apply false
 }
 
-//----------------------START "DO NOT MODIFY" SECTION------------------------------
 def ghidraInstallDir
-
 if (System.env.GHIDRA_INSTALL_DIR) {
 	ghidraInstallDir = System.env.GHIDRA_INSTALL_DIR
 }
@@ -30,95 +18,273 @@ else if (project.hasProperty("GHIDRA_INSTALL_DIR")) {
 	ghidraInstallDir = project.getProperty("GHIDRA_INSTALL_DIR")
 }
 
+def z3JavaJarProp = project.hasProperty("Z3_JAVA_JAR") ? project.getProperty("Z3_JAVA_JAR").toString().trim() : ""
+
+group = 'com.bai'
+version = '1.0.0-SNAPSHOT'
+
 if (ghidraInstallDir) {
 	apply from: new File(ghidraInstallDir).getCanonicalPath() + "/support/buildExtension.gradle"
+	apply plugin: 'jvm-test-suite'
+	apply plugin: 'jacoco'
+	apply plugin: 'net.ltgt.errorprone'
+	apply plugin: 'org.cyclonedx.bom'
+
+	repositories {
+		mavenCentral()
+	}
+
+	jacoco {
+		toolVersion = "0.8.14"
+	}
+
+	sourceSets {
+		main {
+			java {
+				srcDirs = ['src/main/java', 'ghidra_scripts']
+			}
+			resources {
+				srcDirs = ['src/main/resources']
+			}
+		}
+		test {
+			java {
+				srcDirs = ['src/test/java']
+			}
+			resources {
+				srcDirs = ['src/test/resources']
+			}
+		}
+	}
+
+	testing {
+		suites {
+			integration(JvmTestSuite) {
+				useJUnit('4.13.2')
+				sources {
+					java {
+						srcDirs = ['src/integration/java']
+					}
+					resources {
+						srcDirs = ['src/integration/resources']
+					}
+				}
+				dependencies {
+					implementation project()
+				}
+			}
+		}
+	}
+
+	configurations {
+		mockitoAgent
+		integrationImplementation.extendsFrom(testImplementation)
+		integrationRuntimeOnly.extendsFrom(testRuntimeOnly)
+	}
+
+	dependencies {
+		testImplementation 'junit:junit:4.13.2'
+		testImplementation 'org.mockito:mockito-core:5.20.0'
+		mockitoAgent('org.mockito:mockito-core:5.20.0') {
+			transitive = false
+		}
+
+		implementation files('lib/javimmutable-collections-2.4.1.jar')
+		implementation files('lib/forms_rt.jar')
+		if (z3JavaJarProp) {
+			def z3File = file(z3JavaJarProp)
+			if (!z3File.isFile()) {
+				throw new GradleException("Z3_JAVA_JAR does not exist: ${z3JavaJarProp}")
+			}
+			implementation files(z3File)
+		}
+		else {
+			implementation files('lib/com.microsoft.z3.jar')
+		}
+
+		implementation 'com.google.errorprone:error_prone_annotations:2.53.0'
+		implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.1'
+		implementation('org.apache.logging.log4j:log4j-layout-template-json:2.26.1') {
+			exclude group: 'org.apache.logging.log4j', module: 'log4j-api'
+			exclude group: 'org.apache.logging.log4j', module: 'log4j-core'
+		}
+		errorprone 'com.google.errorprone:error_prone_core:2.53.0'
+
+		integrationImplementation sourceSets.test.output
+	}
+
+	tasks.named('copyDependencies') {
+		doFirst {
+			def trackedJars = ['com.microsoft.z3.jar', 'forms_rt.jar', 'javimmutable-collections-2.4.1.jar'] as Set
+			file('lib').listFiles()?.each { f ->
+				if (f.name.endsWith('.jar') && !trackedJars.contains(f.name)) {
+					f.delete()
+				}
+			}
+		}
+		if (z3JavaJarProp) {
+			exclude 'com.microsoft.z3*.jar'
+		}
+	}
+
+	// When -PZ3_JAVA_JAR is provided, keep repo lib/com.microsoft.z3.jar off classpaths and out of the ZIP.
+	if (z3JavaJarProp) {
+		def repoZ3Jar = file('lib/com.microsoft.z3.jar').canonicalFile
+		sourceSets.configureEach { ss ->
+			ss.compileClasspath = ss.compileClasspath.filter { it.canonicalFile != repoZ3Jar }
+			ss.runtimeClasspath = ss.runtimeClasspath.filter { it.canonicalFile != repoZ3Jar }
+		}
+	}
+
+	tasks.register('verifyLocalLibChecksums') {
+		group = 'verification'
+		description = 'Verifies SHA-256 checksums of tracked local JARs in lib/.'
+		def expected = [
+			'lib/javimmutable-collections-2.4.1.jar': '6ca68d7b3250cb9f89111e34f54c759947de29f4803b73f3f02c374e289bfde0',
+			'lib/forms_rt.jar'                      : '0baf99811cd94704293e6cb8cb152a933ce55f836cfa2fff04b4e761a2c9bdcc',
+		]
+		if (!z3JavaJarProp) {
+			expected['lib/com.microsoft.z3.jar'] = 'd2ebff9e2f07aed8e782e36bb1bdb16b28ac64f03820813660c7787e67a87639'
+		}
+		doLast {
+			expected.each { relPath, wantSha ->
+				def f = file(relPath)
+				if (!f.isFile()) {
+					throw new GradleException("Missing required local library: ${relPath}")
+				}
+				def md = MessageDigest.getInstance('SHA-256')
+				f.withInputStream { is ->
+					byte[] buf = new byte[8192]
+					int n
+					while ((n = is.read(buf)) != -1) {
+						md.update(buf, 0, n)
+					}
+				}
+				def gotSha = md.digest().collect { String.format('%02x', it) }.join()
+				if (gotSha != wantSha) {
+					throw new GradleException("SHA-256 mismatch for ${relPath}: expected ${wantSha}, got ${gotSha}")
+				}
+			}
+		}
+	}
+
+	tasks.named('compileJava') {
+		dependsOn tasks.named('verifyLocalLibChecksums')
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		options.encoding = 'UTF-8'
+		options.compilerArgs.add('-Xlint:unchecked')
+		options.compilerArgs.add('-Xlint:deprecation')
+	}
+
+	tasks.named('javadoc', Javadoc) {
+		options.encoding = 'UTF-8'
+		exclude '**/ConfigDialog.java'
+		exclude '**/BinAbsInspector.java'
+		exclude 'com/bai/solver/GraphBase.java'
+		exclude 'com/bai/solver/PcodeVisitor.java'
+		exclude 'com/bai/solver/Worklist.java'
+		exclude 'com/bai/solver/ConstraintSolver.java'
+		exclude 'com/bai/env/Interval.java'
+
+		options.memberLevel = JavadocMemberLevel.PUBLIC
+		source = sourceSets.main.allJava
+	}
+
+	tasks.named('buildExtension', Zip) {
+		dependsOn tasks.named('verifyLocalLibChecksums')
+		exclude 'contract/**'
+		exclude 'supervisor/**'
+		exclude 'worker_scripts/**'
+		exclude 'container/**'
+		exclude 'bin/**'
+		exclude 'doc/**'
+		exclude '2026-12-08_DRIFT_REPORT.md'
+		exclude 'settings.gradle'
+		if (z3JavaJarProp) {
+			exclude 'lib/com.microsoft.z3.jar'
+			from(file(z3JavaJarProp)) {
+				into "${project.name}/lib"
+				rename { 'com.microsoft.z3.jar' }
+			}
+		}
+	}
+
+	def configureGhidraTestTask = { Test t, boolean assertionsEnabled ->
+		t.useJUnit()
+		t.enableAssertions = assertionsEnabled
+		t.forkEvery = 4
+		t.maxHeapSize = "2G"
+		t.jvmArgs(
+			"-javaagent:${configurations.mockitoAgent.singleFile.absolutePath}",
+			"-Djava.library.path=/usr/local/lib:/usr/lib64:/lib64:/usr/lib:/lib",
+			"-Djdk.serialFilterFactory=ghidra.framework.remote.GhidraSerialFilterFactory",
+			"--enable-native-access=ALL-UNNAMED",
+			"--sun-misc-unsafe-memory-access=allow",
+			"-Xshare:off"
+		)
+		t.testLogging {
+			events "passed", "skipped", "failed"
+			showExceptions = true
+			exceptionFormat = "full"
+			showCauses = true
+			showStackTraces = true
+			showStandardStreams = false
+		}
+		t.systemProperty "debug", "1"
+	}
+
+	tasks.named('test', Test) { Test t ->
+		configureGhidraTestTask(t, true)
+		finalizedBy tasks.named('jacocoTestReport')
+	}
+
+	tasks.named('integration', Test) { Test t ->
+		configureGhidraTestTask(t, true)
+		finalizedBy tasks.named('jacocoTestReport')
+	}
+
+	tasks.register('integrationTest') {
+		group = 'verification'
+		description = 'Runs the integration test suite with assertions enabled (-ea).'
+		dependsOn tasks.named('integration')
+	}
+
+	tasks.register('testAssertionsOff', Test) { Test t ->
+		group = 'verification'
+		description = 'Runs unit tests with Java assertions disabled (-da).'
+		testClassesDirs = sourceSets.test.output.classesDirs
+		classpath = sourceSets.test.runtimeClasspath
+		configureGhidraTestTask(t, false)
+	}
+
+	tasks.register('integrationTestAssertionsOff', Test) { Test t ->
+		group = 'verification'
+		description = 'Runs integration tests with Java assertions disabled (-da).'
+		testClassesDirs = sourceSets.integration.output.classesDirs
+		classpath = sourceSets.integration.runtimeClasspath
+		configureGhidraTestTask(t, false)
+	}
+
+	tasks.named('jacocoTestReport', JacocoReport) {
+		reports {
+			xml.required = true
+		}
+	}
+
+	tasks.register('generateSbom') {
+		group = 'verification'
+		description = 'Generates the CycloneDX SBOM for BinAbsInspector.'
+		dependsOn tasks.matching { it.name == 'cyclonedxBom' || it.name == 'cyclonedxDirectBom' }
+	}
 }
 else {
-	throw new GradleException("GHIDRA_INSTALL_DIR is not defined!")
-}
-//----------------------END "DO NOT MODIFY" SECTION-------------------------------
-
-repositories {
-	mavenCentral()
-}
-
-sourceSets {
-	main {
-		java {
-			srcDirs = ['src/main/java', 'ghidra_scripts']
-		}
-		resources {
-			srcDirs = ['src/main/resources']
+	['test', 'testAssertionsOff', 'integrationTest', 'integrationTestAssertionsOff', 'buildExtension', 'javadoc', 'generateSbom'].each { taskName ->
+		tasks.register(taskName) {
+			doLast {
+				throw new GradleException("GHIDRA_INSTALL_DIR is required to run root task ':${taskName}'")
+			}
 		}
 	}
-	test {
-		java {
-			srcDirs = ['src/test/java']
-		}
-		resources {
-			srcDirs = ['src/test/resources']
-		}
-	}
-	integration {
-		java {
-			srcDirs = ['src/integration/java']
-		}
-		resources {
-			srcDirs = ['src/integration/resources']
-		}
-	}
-}
-
-jacocoTestReport {
-	reports {
-		xml.required = true
-	}
-}
-
-[compileJava, compileTestJava, javadoc]*.options*.encoding = 'UTF-8'
-tasks.withType(Test) {
-	useJUnit()
-	forkEvery = 4
-	maxHeapSize = "2G"
-	testLogging {
-		events "passed", "skipped", "failed"
-		showExceptions true
-		exceptionFormat "full"
-		showCauses true
-		showStackTraces true
-		showStandardStreams = false
-	}
-	systemProperty "debug", "1"
-	finalizedBy jacocoTestReport
-}
-
-tasks.withType(JavaCompile).configureEach {
-	options.compilerArgs.add("-Xlint:unchecked")
-	options.compilerArgs.add("-Xlint:deprecation")
-	options.warnings = false
-}
-
-javadoc {
-	exclude "**/ConfigDialog.java"
-	exclude "**/BinAbsInpsector.java"
-	exclude "com/bai/solver/GraphBase.java"
-	exclude "com/bai/solver/PcodeVisitor.java"
-	exclude "com/bai/solver/Worklist.java"
-	exclude "com/bai/solver/ConstraintSolver.java"
-	exclude "com/bai/env/Interval.java"
-
-	options.memberLevel = JavadocMemberLevel.PUBLIC
-	source = sourceSets.main.allJava
-}
-
-dependencies {
-	testImplementation "junit:junit:4.13.2"
-	testImplementation 'org.mockito:mockito-core:4.0.0'
-	implementation files('lib/javimmutable-collections-2.4.1.jar')
-	implementation files('lib/com.microsoft.z3.jar')
-	implementation files('lib/forms_rt.jar')
-	implementation 'com.google.errorprone:error_prone_annotations:2.10.0'
-	implementation 'com.fasterxml.jackson.core:jackson-databind:2.13.2'
-	implementation 'org.apache.logging.log4j:log4j-layout-template-json:2.17.2'
-	errorprone("com.google.errorprone:error_prone_core:2.10.0")
 }

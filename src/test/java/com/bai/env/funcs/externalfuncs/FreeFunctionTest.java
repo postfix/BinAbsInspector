@@ -12,6 +12,7 @@ import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import com.bai.util.ARMProgramTestBase;
+import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -38,7 +39,7 @@ public class FreeFunctionTest extends ARMProgramTestBase {
         KSet ptrKSet = inOutEnv.get(arg0ALoc);
         for (AbsVal ptr : ptrKSet) {
             Heap heap = (Heap) ptr.getRegion();
-            assert !heap.isValid();
+            Assert.assertFalse(heap.isValid());
         }
     }
 }

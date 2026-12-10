@@ -6,6 +6,7 @@
 //@toolbar keenlogo.gif
 
 import com.bai.checkers.CheckerManager;
+import com.bai.env.Context;
 import com.bai.env.funcs.FunctionModelManager;
 import com.bai.util.Config.HeadlessParser;
 import ghidra.app.util.bin.MemoryByteProvider;
@@ -159,6 +160,12 @@ public class BinAbsInspector extends GhidraScript {
         }
         Logging.info("Running checkers");
         CheckerManager.runCheckers(GlobalState.config);
+        // Completion marker: warn level so it survives the -json log config. Absent on timeout or early exit.
+        if (Context.isTimedOut()) {
+            Logging.error("BAI_ANALYSIS_INCOMPLETE reason=timeout");
+        } else {
+            Logging.warn("BAI_ANALYSIS_COMPLETE cwe_findings=" + Logging.getCWEReports().size());
+        }
         guiProcessResult();
         GlobalState.reset();
     }

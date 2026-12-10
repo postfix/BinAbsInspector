@@ -7,6 +7,7 @@ import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import ghidra.program.model.listing.Program;
 import java.io.File;
+import org.junit.Assert;
 import org.junit.Test;
 
 /**
@@ -39,13 +40,13 @@ public class CWE416Test extends IntegrationTestBase {
         analyzeFromMain(program);
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x10460)))
                 .get(0);
-        assert Logging.getCWEReports().size() == 3;
+        Assert.assertEquals(3, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x104b0, 0x104bc, 0x104c4};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = new CWEReport(CWE416, MemoryCorruption.VERSION, "")
                     .setAddress(GlobalState.flatAPI.toAddr(addr))
                     .setContext(context);
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -57,13 +58,13 @@ public class CWE416Test extends IntegrationTestBase {
         analyzeFromMain(program);
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x100814)))
                 .get(0);
-        assert Logging.getCWEReports().size() == 3;
+        Assert.assertEquals(3, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x100858, 0x100860, 0x100868};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = new CWEReport(CWE416, MemoryCorruption.VERSION, "")
                     .setAddress(GlobalState.flatAPI.toAddr(addr))
                     .setContext(context);
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -75,13 +76,13 @@ public class CWE416Test extends IntegrationTestBase {
         analyzeFromMain(program);
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x1006da)))
                 .get(0);
-        assert Logging.getCWEReports().size() == 3;
+        Assert.assertEquals(3, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x10072e, 0x100737, 0x10073e};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = new CWEReport(CWE416, MemoryCorruption.VERSION, "")
                     .setAddress(GlobalState.flatAPI.toAddr(addr))
                     .setContext(context);
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 
@@ -93,13 +94,13 @@ public class CWE416Test extends IntegrationTestBase {
         analyzeFromMain(program);
         Context context = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x1120d)))
                 .get(0);
-        assert Logging.getCWEReports().size() == 3;
+        Assert.assertEquals(3, Logging.getCWEReports().size());
         long[] expectedAddressesLong = {0x11279, 0x11284, 0x1128a};
         for (long addr : expectedAddressesLong) {
             CWEReport expect = new CWEReport(CWE416, MemoryCorruption.VERSION, "")
                     .setAddress(GlobalState.flatAPI.toAddr(addr))
                     .setContext(context);
-            assert Logging.getCWEReports().containsValue(expect);
+            Assert.assertTrue(Logging.getCWEReports().containsValue(expect));
         }
     }
 }

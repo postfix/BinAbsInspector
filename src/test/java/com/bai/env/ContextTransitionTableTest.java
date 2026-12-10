@@ -38,7 +38,7 @@ public class ContextTransitionTableTest {
 
         long[] target = {0L, 0L, 0x2010L};
         long[] expect = {0L, 0x1010L, 0x2010L};
-        assert transitionTable.get(callSite2, target).contains(expect);
+        Assert.assertTrue(transitionTable.get(callSite2, target).contains(expect));
     }
 
     @Test

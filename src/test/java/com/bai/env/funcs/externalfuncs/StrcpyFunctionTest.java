@@ -51,8 +51,8 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
         inOutEnv.set(srcALoc, new KSet(32).insert(new AbsVal(heap, 0x4000)), true);
         StrcpyFunction strcpyFunction = new StrcpyFunction();
         strcpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcpy);
-        assert inOutEnv.get(retALoc).equals(new KSet(32).insert(new AbsVal(heap, 0x3000)));
-        assert inOutEnv.get(aloc1).isBot();
+        Assert.assertEquals(new KSet(32).insert(new AbsVal(heap, 0x3000)), inOutEnv.get(retALoc));
+        Assert.assertTrue(inOutEnv.get(aloc1).isBot());
 
         inOutEnv = new AbsEnv();
         aloc1 = ALoc.getALoc(heap, 0x2000, 4);
@@ -64,9 +64,9 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
         //set srcAloc
         inOutEnv.set(srcALoc, new KSet(32).insert(new AbsVal(heap, 0x2500)), true);
         strcpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcpy);
-        assert inOutEnv.get(retALoc).equals(new KSet(32).insert(new AbsVal(heap, 0x2000)));
+        Assert.assertEquals(new KSet(32).insert(new AbsVal(heap, 0x2000)), inOutEnv.get(retALoc));
         System.out.println(inOutEnv.get(aloc1).iterator().next());
-        assert inOutEnv.get(aloc1).iterator().next().equals(new AbsVal(0x30001010));
+        Assert.assertEquals(new AbsVal(0x30001010), inOutEnv.get(aloc1).iterator().next());
 
         inOutEnv = new AbsEnv();
         aloc1 = ALoc.getALoc(heap, 0x2700, 4);
@@ -78,7 +78,7 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
         //set srcAloc
         inOutEnv.set(srcALoc, new KSet(32).insert(new AbsVal(heap, 0x2800)), true);
         strcpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcpy);
-        assert inOutEnv.get(aloc1).iterator().next().equals(new AbsVal(0x12340044));
+        Assert.assertEquals(new AbsVal(0x12340044), inOutEnv.get(aloc1).iterator().next());
 
         int txId = program.startTransaction("set str");
         MemoryBlock mem = programBuilder.createMemory(".data", "0x6000", 0x1000);

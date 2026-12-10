@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
-import org.apache.commons.lang.exception.ExceptionUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.javimmutable.collections.JImmutableSet;
 import org.javimmutable.collections.tree.JImmutableTreeMap;
 
@@ -468,11 +468,19 @@ public class Context {
         }
     }
 
+    /** True when the last {@link #mainLoopTimeout} run was cut short by its timeout. */
+    private static volatile boolean timedOut;
+
+    public static boolean isTimedOut() {
+        return timedOut;
+    }
+
     /**
      * @hidden
      * Main entry to drive interprocedural analysis with an entry context and a timer
      */    
     public static void mainLoopTimeout(Context entryCtx, long timeout) {
+        timedOut = false;
         Logging.info("Analyze started at " + java.time.LocalTime.now() + " with timout " + timeout + "s");
         Runnable task = () -> mainLoop(entryCtx);
         ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -483,6 +491,7 @@ public class Context {
             Logging.error(ExceptionUtils.getStackTrace(e));
         } catch (TimeoutException e) {
             Logging.error("Timeout at " + java.time.LocalTime.now() + ". Analysis terminated...");
+            timedOut = true;
             future.cancel(true);
         }
         executor.shutdown();

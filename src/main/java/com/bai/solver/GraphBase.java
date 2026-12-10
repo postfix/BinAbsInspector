@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public abstract class GraphBase<T> {
@@ -66,6 +67,18 @@ public abstract class GraphBase<T> {
          */
         public Node(T value) {
             this.value = value;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof GraphBase<?>.Node)) {
+                return false;
+            }
+            GraphBase<?>.Node other = (GraphBase<?>.Node) obj;
+            return Objects.equals(value, other.value);
         }
 
         @Override

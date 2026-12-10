@@ -12,7 +12,9 @@ import com.bai.env.region.Reg;
 import com.bai.util.GlobalState;
 import com.bai.util.Utils;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.ParameterDefinition;
+import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.lang.PrototypeModel;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.VariableStorage;
@@ -41,8 +43,10 @@ public abstract class InputVarArgsFunctionBase extends VarArgsFunctionBase {
         }
         ParameterDefinition[] params = functionDefinition.getArguments();
         for (int i = defaultParameters.size(); i < params.length; i++) {
+            DataType paramType = params[i].getDataType();
+            DataType argPassingType = (paramType instanceof PointerDataType) ? paramType : PointerDataType.dataType;
             VariableStorage variableStorage = callingConvention.getArgLocation(i, null,
-                    params[i].getDataType(), GlobalState.currentProgram);
+                    argPassingType, GlobalState.currentProgram);
 
             Logging.debug("Tainting var storage " + variableStorage.toString());
             if (variableStorage.isUnassignedStorage()) {
@@ -52,11 +56,13 @@ public abstract class InputVarArgsFunctionBase extends VarArgsFunctionBase {
             Logging.debug("Has " + variableStorage.getVarnodeCount() + " varnodes");
             Varnode varnode = variableStorage.getLastVarnode();
             Logging.debug("Tainting var node " + varnode);
-            taintVarnodeWithTop(varnode, inOutEnv, newTaints);
+            int writeLen = (paramType != null && !(paramType instanceof PointerDataType) && paramType.getLength() > 0)
+                    ? paramType.getLength() : 0;
+            taintVarnodeWithTop(varnode, inOutEnv, newTaints, writeLen);
         }
     }
 
-    private void taintVarnodeWithTop(Varnode varnode, AbsEnv absEnv, long taints) {
+    private void taintVarnodeWithTop(Varnode varnode, AbsEnv absEnv, long taints, int writeLen) {
         KSet topKSet = KSet.getTop(taints);
         if (varnode.getAddress().isStackAddress()) {
             KSet spKSet = absEnv.get(ALoc.getSPALoc());
@@ -76,7 +82,11 @@ public abstract class InputVarArgsFunctionBase extends VarArgsFunctionBase {
                 absEnv.set(regALoc, topKSet, true);
             } else {
                 for (AbsVal bufPtr : varPtrKSet) {
-                    Utils.taintBufWithTop(absEnv, bufPtr, taints);
+                    if (writeLen > 0 && !bufPtr.isBigVal()) {
+                        absEnv.set(ALoc.getALoc(bufPtr.getRegion(), bufPtr.getValue(), writeLen), topKSet, true);
+                    } else {
+                        Utils.taintBufWithTop(absEnv, bufPtr, taints);
+                    }
                 }
             }
         }

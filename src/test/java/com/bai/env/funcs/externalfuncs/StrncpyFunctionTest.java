@@ -55,7 +55,7 @@ public class StrncpyFunctionTest extends ARMProgramTestBase {
         inOutEnv.set(n, new KSet(32).insert(new AbsVal(6)), true);
         StrncpyFunction strncpyFunction = new StrncpyFunction();
         strncpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrncpy);
-        assert StringUtils.getString(inOutEnv.get(dstALoc).iterator().next(), inOutEnv).equals("ihgfdc");
+        Assert.assertEquals("ihgfdc", StringUtils.getString(inOutEnv.get(dstALoc).iterator().next(), inOutEnv));
         aloc1 = ALoc.getALoc(heap, 0x2000, 4);
         inOutEnv.set(aloc1, new KSet(32).insert(new AbsVal(0x70)), true);
         aloc2 = ALoc.getALoc(heap, 0x2500, 4);
@@ -66,7 +66,7 @@ public class StrncpyFunctionTest extends ARMProgramTestBase {
         inOutEnv.set(srcALoc, new KSet(32).insert(new AbsVal(heap, 0x2500)), true);
         inOutEnv.set(n, new KSet(32).insert(new AbsVal(4)), true);
         strncpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrncpy);
-        assert StringUtils.getString(inOutEnv.get(dstALoc).iterator().next(), inOutEnv).equals("xwvu");
+        Assert.assertEquals("xwvu", StringUtils.getString(inOutEnv.get(dstALoc).iterator().next(), inOutEnv));
 
         int txId = program.startTransaction("set str");
         MemoryBlock mem = programBuilder.createMemory(".data", "0x6000", 0x1000);

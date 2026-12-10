@@ -14,6 +14,7 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.PointerDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
+import org.junit.Assert;
 import org.junit.Test;
 import org.mockito.Mockito;
 
@@ -39,10 +40,10 @@ public class StrcatFunctionTest extends ARMProgramTestBase {
         ExternalFunctionBase strcatFunc = new StrcatFunction();
         strcatFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcat);
 
-        assert inOutEnv.get(dstALoc).checkTaints(0x10);
-        assert inOutEnv.get(dstALoc).checkTaints(0x20);
-        assert inOutEnv.get(retALoc).checkTaints(0x10);
-        assert inOutEnv.get(retALoc).checkTaints(0x20);
+        Assert.assertTrue(inOutEnv.get(dstALoc).checkTaints(0x10));
+        Assert.assertTrue(inOutEnv.get(dstALoc).checkTaints(0x20));
+        Assert.assertTrue(inOutEnv.get(retALoc).checkTaints(0x10));
+        Assert.assertTrue(inOutEnv.get(retALoc).checkTaints(0x20));
 
         // dst = normal, src = normal, taint from dst and src
         inOutEnv = new AbsEnv();
@@ -64,9 +65,9 @@ public class StrcatFunctionTest extends ARMProgramTestBase {
         inOutEnv.set(dstALoc, dstPtrKSet, true);
         strcatFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcat);
 
-        assert inOutEnv.get(dstPtrALoc).checkTaints(0x10);
-        assert inOutEnv.get(dstPtrALoc).checkTaints(0x20);
-        assert inOutEnv.get(retALoc).equals(inOutEnv.get(dstALoc));
+        Assert.assertTrue(inOutEnv.get(dstPtrALoc).checkTaints(0x10));
+        Assert.assertTrue(inOutEnv.get(dstPtrALoc).checkTaints(0x20));
+        Assert.assertEquals(inOutEnv.get(dstALoc), inOutEnv.get(retALoc));
 
     }
 

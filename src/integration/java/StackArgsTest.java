@@ -6,6 +6,7 @@ import com.bai.env.region.Reg;
 import com.bai.util.GlobalState;
 import ghidra.program.model.listing.Program;
 import java.io.File;
+import org.junit.Assert;
 import org.junit.Test;
 
 public class StackArgsTest extends IntegrationTestBase {
@@ -21,12 +22,12 @@ public class StackArgsTest extends IntegrationTestBase {
                 .get(0);
         AbsEnv absEnv = ctx.getValueBefore(GlobalState.flatAPI.toAddr(0x10068d));
         KSet expect = new KSet(64).insert(new AbsVal(36));
-        assert absEnv.get(Reg.getALoc("RAX")).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(Reg.getALoc("RAX")));
 
         ctx = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x10068e))).get(0);
         absEnv = ctx.getValueBefore(GlobalState.flatAPI.toAddr(0x10069c));
         expect = new KSet(64).insert(new AbsVal(1004));
-        assert absEnv.get(Reg.getALoc("RAX")).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(Reg.getALoc("RAX")));
     }
 
     @Test
@@ -40,12 +41,12 @@ public class StackArgsTest extends IntegrationTestBase {
         ;
         AbsEnv absEnv = ctx.getValueBefore(GlobalState.flatAPI.toAddr(0x10576));
         KSet expect = new KSet(32).insert(new AbsVal((36)));
-        assert absEnv.get(Reg.getALoc("EAX")).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(Reg.getALoc("EAX")));
 
         ctx = Context.getContext(GlobalState.flatAPI.getFunctionAt(GlobalState.flatAPI.toAddr(0x10577))).get(0);
         absEnv = ctx.getValueBefore(GlobalState.flatAPI.toAddr(0x1058e));
         expect = new KSet(32).insert(new AbsVal(1004));
-        assert absEnv.get(Reg.getALoc("EAX")).equals(expect);
+        Assert.assertEquals(expect, absEnv.get(Reg.getALoc("EAX")));
     }
 
 }

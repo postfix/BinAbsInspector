@@ -4,6 +4,7 @@ package com.bai.env.region;
 import com.bai.Utils;
 import com.bai.env.Context;
 import ghidra.program.model.address.Address;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -21,14 +22,14 @@ public class HeapTest {
         Context c1 = Mockito.mock(Context.class);
         Heap h1 = Heap.getHeap(a1, c1, true);
         Heap h2 = Heap.getHeap(a1, c1, true);
-        assert h1 == h2;
+        Assert.assertSame(h1, h2);
 
         Address a2 = Mockito.mock(Address.class);
         Context c2 = Mockito.mock(Context.class);
         h1 = Heap.getHeap(a2, c2, 0x100, true);
         h2 = Heap.getHeap(a2, c2, 0x200, true);
-        assert h1 == h2;
-        assert h1.getSize() == 0x200;
+        Assert.assertSame(h1, h2);
+        Assert.assertEquals(0x200L, h1.getSize());
     }
 
     @Test
@@ -38,7 +39,7 @@ public class HeapTest {
         Heap h1 = Heap.getHeap(a1, c1, true);
         Heap h2 = h1.toInvalid(a1);
         Heap h3 = Heap.getHeap(a1, c1, true);
-        assert h1.equals(h3);
-        assert !h3.equals(h2);
+        Assert.assertEquals(h1, h3);
+        Assert.assertNotEquals(h2, h3);
     }
 }

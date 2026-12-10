@@ -25,6 +25,7 @@ import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.SequenceNumber;
 import ghidra.program.model.pcode.Varnode;
 import java.util.List;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -56,7 +57,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         visitor.visit_COPY(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(32)
                 .insert(new AbsVal(Global.getInstance(), 0x2000));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 8, 4)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 8, 4)));
 
         // (register, 0x0, 4) COPY (register, 0x8, 4)
         in[0] = new Varnode(Utils.getRegisterAddress(8), GlobalState.arch.getDefaultPointerSize());
@@ -65,7 +66,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         visitor.visit_COPY(pcode, inOutEnv, tmpEnv);
         expect = new KSet(32)
                 .insert(new AbsVal(Global.getInstance(), 0x2000));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0, 4)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0, 4)));
 
         // (unique, 0x4, 4) COPY (register, 0x5c, 4)
         in[0] = new Varnode(Utils.getRegisterAddress(GlobalState.arch.getPcIndex()),
@@ -75,7 +76,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         visitor.visit_COPY(pcode, inOutEnv, tmpEnv);
         expect = new KSet(32)
                 .insert(new AbsVal(Global.getInstance(), 0x1008));
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 4, 4)).equals(expect);
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 4, 4)));
 
     }
 
@@ -107,14 +108,14 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         visitor.visit_LOAD(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(32).insert(new AbsVal(Global.getInstance(), 0x11223344L));
-        assert inOutEnv.get(ALoc.getALoc(out)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(out)));
 
         // (register, 0x8, 4) LOAD (const, 0x0, 4) , (const, 0x2000, 4)
         out = new Varnode(Utils.getUniqueAddress(0x10), GlobalState.arch.getDefaultPointerSize());
         pcode = new PcodeOp(seq, PcodeOp.LOAD, in, out);
         visitor.visit_LOAD(pcode, inOutEnv, tmpEnv);
         expect = new KSet(32).insert(new AbsVal(Global.getInstance(), 0x11223344L));
-        assert tmpEnv.get(ALoc.getALoc(out)).equals(expect);
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(out)));
 
         // LOAD TOP
         // (register, 0x24, 4) LOAD (const, 0x0, 4) , (register, 0x20, 4)
@@ -126,9 +127,9 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         ALoc r0ALoc = Reg.getALoc("r0");
         inOutEnv.set(r0ALoc, KSet.getTop(), true);
         visitor.visit_LOAD(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(r0ALoc).isTop();
+        Assert.assertTrue(inOutEnv.get(r0ALoc).isTop());
         ALoc r1ALoc = Reg.getALoc("r1");
-        assert inOutEnv.get(r1ALoc).isTop();
+        Assert.assertTrue(inOutEnv.get(r1ALoc).isTop());
     }
 
     @Test
@@ -154,8 +155,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         visitor.visit_STORE(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(32).insert(new AbsVal(0x11223344L));
 
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)).equals(expect);
-        assert inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)).equals(expect);
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)));
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)));
 
         // smaller size
         in[2] = new Varnode(Utils.getConstantAddress(0xAABBL), 2); // value
@@ -165,10 +166,10 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         pcode = new PcodeOp(seq, PcodeOp.STORE, in, null);
         visitor.visit_STORE(pcode, inOutEnv, tmpEnv);
         expect = new KSet(16).insert(new AbsVal(0xAABBL));
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)).isBot();
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 2)).equals(expect);
-        assert inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)).isBot();
-        assert inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 2)).equals(expect);
+        Assert.assertTrue(tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)).isBot());
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 2)));
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)).isBot());
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 2)));
 
         // STORE TOP
         in[1] = new Varnode(Utils.getRegisterAddress(GlobalState.currentProgram.getRegister("r0").getOffset()),
@@ -179,8 +180,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(ALoc.getALoc(in[2]), KSet.getTop(), true);
         pcode = new PcodeOp(seq, PcodeOp.STORE, in, null);
         visitor.visit_STORE(pcode, inOutEnv, tmpEnv);
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)).isTop();
-        assert inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)).isTop();
+        Assert.assertTrue(tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 4)).isTop());
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Global.getInstance(), 0x3000, 4)).isTop());
 
     }
 
@@ -198,9 +199,9 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         };
         PcodeOp pcode = new PcodeOp(seq, PcodeOp.BRANCH, in, null);
         visitor.visit_BRANCH(pcode, inOutEnv, tmpEnv);
-        assert CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(0).getOffset() == 0x2000;
+        Assert.assertEquals(0x2000L, CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(0).getOffset());
         Address dstAddress = Utils.getDefaultAddress(0x2000);
-        assert CFG.getCFG(mockFunction).getPreds(dstAddress).get(0).getOffset() == 0x1020L;
+        Assert.assertEquals(0x1020L, CFG.getCFG(mockFunction).getPreds(dstAddress).get(0).getOffset());
     }
 
     @Test
@@ -241,8 +242,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         AbsEnv inOutEnv = new AbsEnv();
 
         visitor.visit_CBRANCH(pcode, inOutEnv, null);
-        assert CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(0).getOffset() == 0x1014;
-        assert CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(1).getOffset() == 0x1020;
+        Assert.assertEquals(0x1014L, CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(0).getOffset());
+        Assert.assertEquals(0x1020L, CFG.getCFG(mockFunction).getSuccs(instructionAddress).get(1).getOffset());
 
     }
 
@@ -289,8 +290,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(r0ALoc, offsetKSet, true);
         visitor.visit_BRANCHIND(pcode, inOutEnv, tmpEnv);
         List<Address> succs = CFG.getCFG(mockFunction).getSuccs(instructionAddress);
-        assert succs.contains(Utils.getDefaultAddress(0x1000));
-        assert succs.contains(Utils.getDefaultAddress(0x1030));
+        Assert.assertTrue(succs.contains(Utils.getDefaultAddress(0x1000)));
+        Assert.assertTrue(succs.contains(Utils.getDefaultAddress(0x1030)));
     }
 
     @Test
@@ -313,7 +314,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k1, true);
 
         visitor.visit_INT_EQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -337,7 +338,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k2, true);
 
         visitor.visit_INT_NOTEQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -361,7 +362,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k2, true);
 
         visitor.visit_INT_LESS(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -385,7 +386,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k2, true);
 
         visitor.visit_INT_SLESS(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -410,12 +411,12 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         // less
         visitor.visit_INT_LESSEQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
 
         // equal
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k1, true);
         visitor.visit_INT_LESSEQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -440,12 +441,12 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         // less
         visitor.visit_INT_SLESSEQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
 
         // equal
         inOutEnv.set(ALoc.getALoc(Reg.getInstance(), 8, GlobalState.arch.getDefaultPointerSize()), k1, true);
         visitor.visit_INT_SLESSEQUAL(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isTrue());
     }
 
     @Test
@@ -467,7 +468,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         visitor.visit_INT_ZEXT(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(64).insert(new AbsVal(0xAAAABBBBL));
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 8)).equals(expect);
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 8)));
     }
 
     @Test
@@ -489,7 +490,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         visitor.visit_INT_SEXT(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(64).insert(new AbsVal(0xFFFFFFFFFFFFFFFEL));
-        assert tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 8)).equals(expect);
+        Assert.assertEquals(expect, tmpEnv.get(ALoc.getALoc(Unique.getInstance(), 0x10, 8)));
     }
 
     @Test
@@ -515,8 +516,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         KSet expect = new KSet(32).insert(new AbsVal(0x3333L));
         // add
         visitor.visit_INT_ADD(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize()))
-                .equals(expect);
+        Assert.assertEquals(expect,
+                inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize())));
     }
 
     @Test
@@ -542,8 +543,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         KSet expect = new KSet(32).insert(new AbsVal(0x1111L));
         // sub
         visitor.visit_INT_SUB(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize()))
-                .equals(expect);
+        Assert.assertEquals(expect,
+                inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize())));
     }
 
     @Test
@@ -569,8 +570,8 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         KSet expect = new KSet(32).insert(new AbsVal(0x22220000L)).insert(new AbsVal(0));
         // left
         visitor.visit_INT_LEFT(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize()))
-                .equals(expect);
+        Assert.assertEquals(expect,
+                inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, GlobalState.arch.getDefaultPointerSize())));
     }
 
     @Test
@@ -593,7 +594,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         // bool negate
         visitor.visit_BOOL_NEGATE(pcode, inOutEnv, tmpEnv);
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isFalse();
+        Assert.assertTrue(inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 1)).isFalse());
     }
 
     @Test
@@ -619,7 +620,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         visitor.visit_PIECE(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(64).insert(new AbsVal(0x1122334455667788L));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)));
     }
 
     @Test
@@ -645,7 +646,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
 
         visitor.visit_SUBPIECE(pcode, inOutEnv, tmpEnv);
         KSet expect = new KSet(32).insert(new AbsVal(0x1122L));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 4)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 4)));
 
         inOutEnv = new AbsEnv();
         k1 = new KSet(64).insert(new AbsVal(0x1122334455667788L));
@@ -662,7 +663,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         expect = new KSet(64)
                 .insert(new AbsVal(0x11223344L))
                 .insert(new AbsVal(0x1122L));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)));
 
         inOutEnv = new AbsEnv();
         k1 = new KSet(64).insert(new AbsVal(0x1122334455667788L));
@@ -679,7 +680,7 @@ public class PcodeVisitorTest extends ARMProgramTestBase {
         expect = new KSet(64)
                 .insert(new AbsVal(0x11223344L))
                 .insert(new AbsVal(0x1122L));
-        assert inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)).equals(expect);
+        Assert.assertEquals(expect, inOutEnv.get(ALoc.getALoc(Reg.getInstance(), 0x10, 8)));
     }
 
 }

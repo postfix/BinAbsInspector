@@ -7,6 +7,7 @@ import com.bai.env.region.Local;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
 import com.bai.Utils;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -27,15 +28,15 @@ public class ALocTest {
     public void testCompareTo() {
         ALoc a1 = ALoc.getALoc(Global.getInstance(), 0, 4);
         ALoc a2 = ALoc.getALoc(Global.getInstance(), 4, 8);
-        assert a1.compareTo(a2) < 0;
+        Assert.assertTrue(a1.compareTo(a2) < 0);
 
         a1 = ALoc.getALoc(Global.getInstance(), 0, 4);
         a2 = ALoc.getALoc(Global.getInstance(), 0,2);
-        assert a1.compareTo(a2) == 0;
+        Assert.assertEquals(0, a1.compareTo(a2));
 
         a1 = ALoc.getALoc(Local.getLocal(mockFunction), 0, 4);
         a2 = ALoc.getALoc(Local.getLocal(mockFunction), 8, 12);
-        assert a1.compareTo(a2) < 0;
+        Assert.assertTrue(a1.compareTo(a2) < 0);
     }
 
 }
