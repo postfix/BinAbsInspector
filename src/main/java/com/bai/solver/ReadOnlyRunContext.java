@@ -74,7 +74,7 @@ public final class ReadOnlyRunContext {
     }
 
     public ProfileManifest profileManifest() {
-        return runSession != null ? runSession.profileManifest() : null;
+        return runSession != null ? runSession.getProfileManifest() : null;
     }
 
     public int kLimit() {
@@ -94,6 +94,6 @@ public final class ReadOnlyRunContext {
     }
 
     public boolean strictMode() {
-        return runSession != null && runSession.strictMode();
+        return runSession != null && runSession.isStrictMode();
     }
 }

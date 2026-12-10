@@ -1,11 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * int fscanf(FILE *stream, const char *format, ...)
+ * {@code int fscanf(FILE *stream, const char *format, ...)}.
  */
 public class FscanfFunction extends InputVarArgsFunctionBase {
 
@@ -17,9 +17,15 @@ public class FscanfFunction extends InputVarArgsFunctionBase {
 
     public FscanfFunction() {
         super(staticNames);
-        addDefaultParam("stream", PointerDataType.dataType);
-        addDefaultParam("format", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("stream");
+        addDefaultPointerParam("format");
+        setReturnInt();
         setFormatStringParamIndex(1);
+        setMetadata(ModelMetadata.builder("fscanf")
+                .aliases(staticNames)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Reads formatted input from stream into vararg pointers")
+                .build());
     }
 }

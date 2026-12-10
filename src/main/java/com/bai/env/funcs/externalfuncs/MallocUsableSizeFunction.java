@@ -4,25 +4,33 @@ import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.AbsVal;
 import com.bai.env.Context;
+import com.bai.env.HeapStateMap.HeapDescriptor;
 import com.bai.env.KSet;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
+import com.bai.env.funcs.ModelTransferResult;
 import com.bai.env.region.Heap;
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.solver.ReadOnlyRunContext;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import java.util.Set;
 
 /**
- * size_t malloc_usable_size(void *ptr);
+ * {@code size_t malloc_usable_size(void *ptr)} and {@code size_t _msize(void *ptr)}.
  */
 public class MallocUsableSizeFunction extends ExternalFunctionBase {
 
-    private static final Set<String> staticSymbols = Set.of("malloc_usable_size");
+    private static final Set<String> staticSymbols = Set.of("malloc_usable_size", "_msize");
 
     public MallocUsableSizeFunction() {
         super(staticSymbols);
-        addDefaultParam("ptr", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("ptr");
+        setReturnSizeT();
+        setMetadata(ModelMetadata.builder("malloc_usable_size")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.READS_MEMORY)
+                .summary("Returns known allocated heap chunk size from HeapStateMap or TOP")
+                .build());
     }
 
     public static Set<String> getStaticSymbols() {
@@ -30,29 +38,52 @@ public class MallocUsableSizeFunction extends ExternalFunctionBase {
     }
 
     @Override
-    public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {
-        ALoc retALoc = getReturnALoc(callFunc, false);
+    public ModelTransferResult evaluate(
+            PcodeOp pcode,
+            AbsEnv preEnv,
+            AbsEnv tmpEnv,
+            Context context,
+            Function callFunc,
+            ReadOnlyRunContext runCtx) {
+        AbsEnv outEnv = new AbsEnv(preEnv);
+        ModelTransferResult.Builder builder = ModelTransferResult.builder(outEnv);
+
+        ALoc retALoc = getModelReturnALoc(callFunc, false, runCtx);
         if (retALoc == null) {
-            return;
+            return builder.build();
         }
-        KSet argKSet = getParamKSet(callFunc, 0, inOutEnv);
-        if (!argKSet.isNormal()) {
-            return;
+        KSet argKSet = readParam(callFunc, 0, outEnv, runCtx, builder);
+        KSet resKSet = resolveHeapSizeKSet(outEnv, argKSet, retALoc.getLen() * 8);
+        writeALoc(outEnv, retALoc, resKSet, true, builder);
+        return builder.build();
+    }
+
+    /**
+     * Resolves concrete allocation size from {@link HeapStateMap} or {@link Heap#getSize()}.
+     */
+    public static KSet resolveHeapSizeKSet(AbsEnv env, KSet ptrKSet, int retBits) {
+        if (ptrKSet == null || !ptrKSet.isNormal()) {
+            return KSet.getTop(ptrKSet != null ? ptrKSet.getProvenance() : null);
         }
-        KSet resKSet = new KSet(retALoc.getLen() * 8);
-        for (AbsVal ptr : argKSet) {
-            if (!ptr.getRegion().isHeap()) {
-                continue;
+        KSet resKSet = new KSet(retBits);
+        for (AbsVal ptr : ptrKSet) {
+            if (!(ptr.getRegion() instanceof Heap chunk)) {
+                return KSet.getTop();
             }
-            Heap chunk = (Heap) ptr.getRegion();
-            if (chunk.getSize() != Heap.DEFAULT_SIZE) {
-                resKSet = resKSet.insert(new AbsVal(chunk.getSize()));
+            HeapDescriptor desc = env.getHeapStateMap().get(chunk);
+            if (desc != null && desc.hasKnownSize()) {
+                resKSet = resKSet.insert(AbsVal.of(desc.knownSize()));
+            } else if (desc == null && chunk.getSize() != Heap.DEFAULT_SIZE && chunk.getSize() >= 0L) {
+                resKSet = resKSet.insert(AbsVal.of(chunk.getSize()));
             } else {
-                // return TOP for undetermined allocate size
-                resKSet = KSet.getTop();
-                break;
+                return KSet.getTop();
             }
         }
-        inOutEnv.set(retALoc, resKSet, true);
+        return resKSet.isBot() ? KSet.getTop() : resKSet;
+    }
+
+    @Override
+    public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {
+        invokeViaEvaluate(pcode, inOutEnv, tmpEnv, context, callFunc);
     }
 }

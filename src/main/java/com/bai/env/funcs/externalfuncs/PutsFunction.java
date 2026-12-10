@@ -1,17 +1,19 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
-import ghidra.program.model.listing.Function;
-import ghidra.program.model.pcode.PcodeOp;
 import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.Context;
 import com.bai.env.KSet;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
+import com.bai.env.funcs.ModelTransferResult;
+import com.bai.solver.ReadOnlyRunContext;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.pcode.PcodeOp;
 import java.util.Set;
 
 /**
- * int puts(char *str)
+ * {@code int puts(const char *str)}.
  */
 public class PutsFunction extends ExternalFunctionBase {
 
@@ -19,16 +21,33 @@ public class PutsFunction extends ExternalFunctionBase {
 
     public PutsFunction() {
         super(staticSymbols);
-        addDefaultParam("puts", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("puts");
+        setReturnInt();
+        setMetadata(ModelMetadata.builder("puts")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.READS_MEMORY)
+                .summary("Outputs string to stdout and returns TOP integer")
+                .build());
     }
 
     @Override
-    public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {
-        ALoc retALoc = getReturnALoc(callFunc, false);
-        if (retALoc == null) {
-            return;
+    public ModelTransferResult evaluate(
+            PcodeOp pcode,
+            AbsEnv preEnv,
+            AbsEnv tmpEnv,
+            Context context,
+            Function callFunc,
+            ReadOnlyRunContext runCtx) {
+        AbsEnv outEnv = new AbsEnv(preEnv);
+        ModelTransferResult.Builder builder = ModelTransferResult.builder(outEnv);
+
+        KSet strPtr = readParam(callFunc, 0, preEnv, runCtx, builder);
+        recordPointerKSetAccessExtents(builder, outEnv, strPtr, 1, false);
+
+        ALoc retALoc = getModelReturnALoc(callFunc, false, runCtx);
+        if (retALoc != null) {
+            writeALoc(outEnv, retALoc, KSet.getTop(), true, builder);
         }
-        inOutEnv.set(retALoc, KSet.getTop(), true);
+        return builder.build();
     }
 }

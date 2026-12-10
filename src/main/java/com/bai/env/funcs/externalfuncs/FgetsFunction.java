@@ -1,11 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * char *fgets(char *s, int size, FILE *stream)
+ * {@code char *fgets(char *s, int size, FILE *stream)}.
  */
 public class FgetsFunction extends InputFunctionBase {
 
@@ -17,11 +17,18 @@ public class FgetsFunction extends InputFunctionBase {
 
     public FgetsFunction() {
         super(staticSymbols);
-        addDefaultParam("s", PointerDataType.dataType);
-        addDefaultParam("size", IntegerDataType.dataType);
-        addDefaultParam("stream", PointerDataType.dataType);
+        addDefaultPointerParam("s");
+        addDefaultIntParam("size");
+        addDefaultPointerParam("stream");
         setTaintedBufParamIndex(0);
-        setReturnType(PointerDataType.dataType);
+        setSizeParamIndex(1);
+        setReturnPointer();
         setReturnNewTaint(false);
+        setMetadata(ModelMetadata.builder("fgets")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Reads bounded string into s from stream")
+                .build());
     }
 }

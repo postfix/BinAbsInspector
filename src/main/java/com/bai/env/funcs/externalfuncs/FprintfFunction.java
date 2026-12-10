@@ -1,11 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * int fprintf(FILE *stream, const char *format, ...)
+ * {@code int fprintf(FILE *stream, const char *format, ...)}.
  */
 public class FprintfFunction extends VarArgsFunctionBase {
 
@@ -13,9 +13,14 @@ public class FprintfFunction extends VarArgsFunctionBase {
 
     public FprintfFunction() {
         super(staticSymbols);
-        addDefaultParam("stream", PointerDataType.dataType);
-        addDefaultParam("format", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("stream");
+        addDefaultPointerParam("format");
+        setReturnInt();
         setFormatStringParamIndex(1);
+        setMetadata(ModelMetadata.builder("fprintf")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.READS_MEMORY)
+                .summary("Formats stream output from format string")
+                .build());
     }
 }

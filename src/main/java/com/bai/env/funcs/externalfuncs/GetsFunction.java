@@ -1,10 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * char *gets(char *str)
+ * {@code char *gets(char *str)}.
  */
 public class GetsFunction extends InputFunctionBase {
 
@@ -15,11 +16,16 @@ public class GetsFunction extends InputFunctionBase {
     }
 
     public GetsFunction() {
-        // char *gets(char *s)
         super(staticSymbols);
-        addDefaultParam("s", PointerDataType.dataType);
+        addDefaultPointerParam("s");
         setTaintedBufParamIndex(0);
-        setReturnType(PointerDataType.dataType);
+        setReturnPointer();
         setReturnNewTaint(false);
+        setMetadata(ModelMetadata.builder("gets")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Reads unbounded line from stdin into s")
+                .build());
     }
 }

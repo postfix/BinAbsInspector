@@ -127,7 +127,7 @@ public class VectorModel extends CppStdModelBase<ArrayList<KSet>> {
                         continue;
                     }
                     long idx = idxAbsVal.getValue();
-                    if (idx > thisContainer.size() - 1) {
+                    if (idx < 0 || idx > thisContainer.size() - 1) {
                         continue;
                     }
                     KSet oldKSet = thisContainer.get((int) idx);
@@ -145,9 +145,13 @@ public class VectorModel extends CppStdModelBase<ArrayList<KSet>> {
                 }
             }
         }
+        if (resKSet.isBot()) {
+            resKSet = KSet.getTop();
+        }
         inOutEnv.set(retALoc, resKSet, true);
     }
 
+    @Override
     public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {
         Logging.debug("Invoke std::vector::" + callFunc.getName());
         switch (callFunc.getName()) {

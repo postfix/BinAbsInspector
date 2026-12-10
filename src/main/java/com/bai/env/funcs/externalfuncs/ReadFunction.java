@@ -1,15 +1,15 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * ssize_t read(int fd, void *buf, size_t count);
+ * {@code ssize_t read(int fd, void *buf, size_t count)}.
  */
 public class ReadFunction extends InputFunctionBase {
 
-    private static final Set<String> staticSymbols = Set.of("read");
+    private static final Set<String> staticSymbols = Set.of("read", "_read");
 
     public static Set<String> getStaticSymbols() {
         return staticSymbols;
@@ -17,11 +17,18 @@ public class ReadFunction extends InputFunctionBase {
 
     public ReadFunction() {
         super(staticSymbols);
-        addDefaultParam("fd", IntegerDataType.dataType);
-        addDefaultParam("buf", PointerDataType.dataType);
-        addDefaultParam("count", IntegerDataType.dataType);
+        addDefaultIntParam("fd");
+        addDefaultPointerParam("buf");
+        addDefaultSizeTParam("count");
         setTaintedBufParamIndex(1);
-        setReturnType(IntegerDataType.dataType);
-        setReturnNewTaint(false);
+        setSizeParamIndex(2);
+        setReturnSignedSizeT();
+        setReturnNewTaint(true);
+        setMetadata(ModelMetadata.builder("read")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Reads up to count bytes into buf and returns tainted ssize_t")
+                .build());
     }
 }

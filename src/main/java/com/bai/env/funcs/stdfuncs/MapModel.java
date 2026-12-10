@@ -71,13 +71,18 @@ public class MapModel extends CppStdModelBase<HashMap<AbsVal, AbsVal>> {
                 AbsVal tmpHeap = thisContainer.get(key);
                 if (tmpHeap == null) {
                     Heap chunk = Heap.getHeap(Utils.getAddress(pcode), context, true);
-                    thisContainer.put(key, AbsVal.getPtr(chunk));
-                    tmpHeap = AbsVal.getPtr(chunk);
+                    AbsVal heapPtr = AbsVal.of(chunk, 0L);
+                    thisContainer.put(key, heapPtr);
+                    tmpHeap = heapPtr;
                 }
                 resKSet = resKSet.insert(tmpHeap);
             }
         }
-        inOutEnv.set(retALoc, resKSet, true);
+        if (!resKSet.isBot()) {
+            inOutEnv.set(retALoc, resKSet, true);
+        } else {
+            inOutEnv.set(retALoc, KSet.getTop(), true);
+        }
     }
 
     public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {

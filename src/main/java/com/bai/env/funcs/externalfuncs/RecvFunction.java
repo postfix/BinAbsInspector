@@ -1,11 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * ssize_t recv(int sockfd, void *buf, size_t len, int flags)
+ * {@code ssize_t recv(int sockfd, void *buf, size_t len, int flags)}.
  */
 public class RecvFunction extends InputFunctionBase {
 
@@ -17,12 +17,19 @@ public class RecvFunction extends InputFunctionBase {
 
     public RecvFunction() {
         super(staticSymbols);
-        addDefaultParam("sockfd", IntegerDataType.dataType);
-        addDefaultParam("buf", PointerDataType.dataType);
-        addDefaultParam("len", IntegerDataType.dataType);
-        addDefaultParam("flags", IntegerDataType.dataType);
+        addDefaultIntParam("sockfd");
+        addDefaultPointerParam("buf");
+        addDefaultSizeTParam("len");
+        addDefaultIntParam("flags");
         setTaintedBufParamIndex(1);
-        setReturnType(IntegerDataType.dataType);
-        setReturnNewTaint(false);
+        setSizeParamIndex(2);
+        setReturnSignedSizeT();
+        setReturnNewTaint(true);
+        setMetadata(ModelMetadata.builder("recv")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Receives up to len bytes into buf and returns tainted ssize_t")
+                .build());
     }
 }

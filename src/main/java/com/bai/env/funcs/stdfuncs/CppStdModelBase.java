@@ -210,8 +210,9 @@ public abstract class CppStdModelBase<T> {
         if (signature == null || signature.defaultParameters.size() == callee.getParameterCount()) {
             return;
         }
+        final int tid = GlobalState.currentProgram.startTransaction("define signature");
+        boolean commit = false;
         try {
-            final int tid = GlobalState.currentProgram.startTransaction("define signature");
             FunctionDefinitionDataType funcSignature = new FunctionDefinitionDataType(callee.getName());
             funcSignature.setArguments(signature.defaultParameters.toArray(new ParameterDefinition[0]));
             funcSignature.setReturnType(signature.returnType);
@@ -221,10 +222,11 @@ public abstract class CppStdModelBase<T> {
                     SourceType.USER_DEFINED
             );
             cmd.applyTo(GlobalState.currentProgram, TaskMonitor.DUMMY);
-            GlobalState.currentProgram.endTransaction(tid, true);
+            commit = true;
         } catch (Exception e) {
-            Logging.warn("Fail to define signature for " + callee);
-            e.printStackTrace();
+            Logging.warn("Fail to define signature for " + callee + ": " + e.getMessage());
+        } finally {
+            GlobalState.currentProgram.endTransaction(tid, commit);
         }
     }
 

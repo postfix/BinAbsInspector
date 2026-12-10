@@ -36,13 +36,14 @@ public class StrlenFunctionTest extends ARMProgramTestBase {
         ptrALoc = ALoc.getALoc(heap, 0x3004, 4);
         inOutEnv.set(ptrALoc, new KSet(32).insert(new AbsVal(0x4645)), true);
         AbsVal ptrAbsVal = new AbsVal(heap, 0x3000);
-        inOutEnv.set(Reg.getALoc("r0"), new KSet(32).insert(ptrAbsVal), true);
+        ALoc r0ALoc = ALoc.getALoc(Reg.getInstance(), program.getRegister("r0").getOffset(), 4);
+        inOutEnv.set(r0ALoc, new KSet(32).insert(ptrAbsVal), true);
 
         ExternalFunctionBase strlenFunc = new StrlenFunction();
         strlenFunc.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrlen);
 
         KSet expect = new KSet(32).insert(new AbsVal(6));
-        Assert.assertEquals(expect, inOutEnv.get(Reg.getALoc("r0")));
+        Assert.assertEquals(expect, inOutEnv.get(r0ALoc));
     }
 
 }

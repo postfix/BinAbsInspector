@@ -42,7 +42,6 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
         final AbsEnv tmpEnv = new AbsEnv();
         AbsEnv inOutEnv = new AbsEnv();
         ALoc aloc1 = ALoc.getALoc(heap, 0x3000, 4);
-        inOutEnv.set(aloc1, new KSet(32), true);
         ALoc aloc2 = ALoc.getALoc(heap, 0x4000, 4);
         inOutEnv.set(aloc2, new KSet(32).insert(new AbsVal(0x61620064)), true);
         //set dstAloc
@@ -52,7 +51,8 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
         StrcpyFunction strcpyFunction = new StrcpyFunction();
         strcpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcpy);
         Assert.assertEquals(new KSet(32).insert(new AbsVal(heap, 0x3000)), inOutEnv.get(retALoc));
-        Assert.assertTrue(inOutEnv.get(aloc1).isBot());
+        Assert.assertFalse(inOutEnv.get(aloc1).isBot());
+        Assert.assertEquals("d", StringUtils.getString(inOutEnv.get(retALoc).iterator().next(), inOutEnv));
 
         inOutEnv = new AbsEnv();
         aloc1 = ALoc.getALoc(heap, 0x2000, 4);
@@ -89,7 +89,6 @@ public class StrcpyFunctionTest extends ARMProgramTestBase {
             Logging.error(e.toString());
         }
         program.endTransaction(txId, true);
-        aloc1 = ALoc.getALoc(heap, 0x2900, 4);
         inOutEnv.set(dstALoc, new KSet(32).insert(new AbsVal(0x2900)), true);
         inOutEnv.set(srcALoc, new KSet(32).insert(new AbsVal(0x6000)), true);
         strcpyFunction.invoke(pcode, inOutEnv, tmpEnv, mockContext, mockStrcpy);

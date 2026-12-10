@@ -1,22 +1,18 @@
 package com.bai.env.funcs.externalfuncs;
 
-
 import com.bai.env.AbsEnv;
-import com.bai.env.AbsVal;
 import com.bai.env.Context;
-import com.bai.env.KSet;
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
+import com.bai.env.funcs.ModelTransferResult;
+import com.bai.solver.ReadOnlyRunContext;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
-import com.bai.util.Logging;
-import com.bai.util.StringUtils;
-
 import java.util.Set;
 
-
 /**
- * void *memcpy(void *str1, const void *str2, size_t n)
+ * {@code void *memcpy(void *dest, const void *src, size_t n)}.
+ * Performs raw byte-span copy preserving embedded NULs and returns {@code dest}.
  */
 public class MemcpyFunction extends ExternalFunctionBase {
 
@@ -24,44 +20,26 @@ public class MemcpyFunction extends ExternalFunctionBase {
 
     public MemcpyFunction() {
         super(staticSymbols);
-        addDefaultParam("dest", PointerDataType.dataType);
-        addDefaultParam("src", PointerDataType.dataType);
-        addDefaultParam("n", IntegerDataType.dataType);
-        setReturnType(PointerDataType.dataType);
+        addDefaultPointerParam("dest");
+        addDefaultPointerParam("src");
+        addDefaultSizeTParam("n");
+        setReturnPointer();
+        setMetadata(ModelMetadata.builder("memcpy")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Raw byte-span copy from src to dest returning dest")
+                .build());
     }
 
     @Override
-    public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function calleeFunc) {
-        KSet dstPtrKSet = getParamKSet(calleeFunc, 0, inOutEnv);
-        KSet srcPtrKSet = getParamKSet(calleeFunc, 1, inOutEnv);
-        KSet sizeKSet = getParamKSet(calleeFunc, 2, inOutEnv);
-        if (!dstPtrKSet.isNormal() || !srcPtrKSet.isNormal() || !sizeKSet.isNormal()) {
-            return;
-        }
-        long size = 0;
-        for (AbsVal absVal : sizeKSet) {
-            if (absVal.getRegion().isGlobal()) {
-                //filter the bigval
-                if (absVal.isBigVal()) {
-                    continue;
-                }
-                size = Math.max(size, Math.min(StringUtils.MAX_LEN, absVal.getValue()));
-            }
-        }
-        if (!srcPtrKSet.isSingleton() || !dstPtrKSet.isSingleton()) {
-            Logging.warn("Handling non-singleton in memcpy, may lead to imprecise result.");
-        }
-        for (AbsVal srcPtr : srcPtrKSet) {
-            if (srcPtr.isBigVal()) {
-                continue;
-            }
-            for (AbsVal dstPtr : dstPtrKSet) {
-                if (dstPtr.isBigVal()) {
-                    continue;
-                }
-                StringUtils.copyString(dstPtr, srcPtr, inOutEnv, (int) size);
-            }
-        }
+    public ModelTransferResult evaluate(
+            PcodeOp pcode,
+            AbsEnv preEnv,
+            AbsEnv tmpEnv,
+            Context context,
+            Function calleeFunc,
+            ReadOnlyRunContext runCtx) {
+        return evaluateRawBlockCopy(pcode, preEnv, context, calleeFunc, runCtx);
     }
-
 }

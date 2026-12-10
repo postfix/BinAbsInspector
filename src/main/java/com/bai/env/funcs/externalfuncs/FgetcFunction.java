@@ -1,11 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * int fgetc(FILE *stream)
+ * {@code int fgetc(FILE *stream)}.
  */
 public class FgetcFunction extends InputFunctionBase {
 
@@ -17,9 +17,13 @@ public class FgetcFunction extends InputFunctionBase {
 
     public FgetcFunction() {
         super(staticSymbols);
-        addDefaultParam("stream", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("stream");
+        setReturnInt();
         setReturnNewTaint(true);
-
+        setMetadata(ModelMetadata.builder("fgetc")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.READS_MEMORY)
+                .summary("Reads a character from stream and returns tainted int")
+                .build());
     }
 }

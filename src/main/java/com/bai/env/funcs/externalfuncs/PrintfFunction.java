@@ -1,12 +1,11 @@
 package com.bai.env.funcs.externalfuncs;
 
-
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * int printf(const char *format, ...)
+ * {@code int printf(const char *format, ...)}.
  */
 public class PrintfFunction extends VarArgsFunctionBase {
 
@@ -18,8 +17,13 @@ public class PrintfFunction extends VarArgsFunctionBase {
 
     public PrintfFunction() {
         super(staticSymbols);
-        addDefaultParam("format", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("format");
+        setReturnInt();
         setFormatStringParamIndex(0);
+        setMetadata(ModelMetadata.builder("printf")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.READS_MEMORY)
+                .summary("Formats stdout output from format string")
+                .build());
     }
 }

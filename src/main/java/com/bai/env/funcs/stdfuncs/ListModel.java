@@ -78,9 +78,13 @@ public class ListModel extends CppStdModelBase<LinkedList<KSet>> {
                 }
             }
         }
+        if (res == null || res.isBot()) {
+            res = KSet.getTop();
+        }
         inOutEnv.set(retALoc, res, true);
     }
 
+    @Override
     public void invoke(PcodeOp pcode, AbsEnv inOutEnv, AbsEnv tmpEnv, Context context, Function callFunc) {
         Logging.debug("Invoke std::list::" + callFunc.getName());
         switch (callFunc.getName()) {

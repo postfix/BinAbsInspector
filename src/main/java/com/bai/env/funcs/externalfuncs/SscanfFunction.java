@@ -1,14 +1,15 @@
 package com.bai.env.funcs.externalfuncs;
 
-import ghidra.program.model.data.IntegerDataType;
-import ghidra.program.model.data.PointerDataType;
+import com.bai.env.funcs.ModelMetadata;
+import com.bai.env.funcs.ModelMetadata.MemoryEffectClass;
 import java.util.Set;
 
 /**
- * int sscanf(const char *s, const char *format, ...)
+ * {@code int sscanf(const char *s, const char *format, ...)}.
  */
-public class SscanfFunction extends  InputVarArgsFunctionBase {
-    private static final Set<String> staticSymbols = Set.of("sscanf");
+public class SscanfFunction extends InputVarArgsFunctionBase {
+
+    private static final Set<String> staticSymbols = Set.of("sscanf", "__isoc99_sscanf");
 
     public static Set<String> getStaticSymbols() {
         return staticSymbols;
@@ -16,9 +17,15 @@ public class SscanfFunction extends  InputVarArgsFunctionBase {
 
     public SscanfFunction() {
         super(staticSymbols);
-        addDefaultParam("s", PointerDataType.dataType);
-        addDefaultParam("format", PointerDataType.dataType);
-        setReturnType(IntegerDataType.dataType);
+        addDefaultPointerParam("s");
+        addDefaultPointerParam("format");
+        setReturnInt();
         setFormatStringParamIndex(1);
+        setMetadata(ModelMetadata.builder("sscanf")
+                .aliases(staticSymbols)
+                .memoryEffectClass(MemoryEffectClass.WRITES_MEMORY)
+                .modeledBufferApi(true)
+                .summary("Reads formatted input from string buffer s into vararg pointers")
+                .build());
     }
 }
