@@ -74,10 +74,10 @@ public class Utils {
      * @return true if success, false otherwise.
      */
     public static boolean registerExternalFunctionsConfig(Program program, Config config) {
-        if (config.getExternalMapPath() != null) {
+        if (config != null && config.getExternalMapPath() != null) {
             int txId = program.startTransaction("Set function name");
-            try {
-                InputStream in = new FileInputStream(GlobalState.config.getExternalMapPath());
+            boolean commit = false;
+            try (InputStream in = new FileInputStream(config.getExternalMapPath())) {
                 ObjectMapper mapper = new ObjectMapper();
                 TypeReference<HashMap<String, String>> typeRef
                         = new TypeReference<>() {
@@ -90,6 +90,7 @@ public class Utils {
                     FunctionModelManager.mapAddress2Symbol(address, functionName);
                     setFunctionName(address, functionName);
                 }
+                commit = true;
             } catch (FileNotFoundException e) {
                 Logging.error("Cannot locate external map json file.");
                 return false;
@@ -97,7 +98,7 @@ public class Utils {
                 Logging.error("External map config file json format error.");
                 return false;
             } finally {
-                program.endTransaction(txId, true);
+                program.endTransaction(txId, commit);
             }
         }
         return true;
@@ -133,22 +134,27 @@ public class Utils {
      */
     public static boolean defineMainFunctionSignature(Function mainFunction) {
         final int tid = GlobalState.currentProgram.startTransaction("define signature");
-        FunctionDefinitionDataType mainFuncSignature = new FunctionDefinitionDataType("main");
-        ParameterDefinitionImpl[] params = {
-                new ParameterDefinitionImpl("argc", IntegerDataType.dataType, "argc"),
-                new ParameterDefinitionImpl("argv", PointerDataType.dataType, "argv"),
-                new ParameterDefinitionImpl("envp", PointerDataType.dataType, "envp")
-        };
-        mainFuncSignature.setArguments(params);
-        ApplyFunctionSignatureCmd cmd = new ApplyFunctionSignatureCmd(
-                mainFunction.getEntryPoint(),
-                mainFuncSignature,
-                SourceType.USER_DEFINED
-        );
-        boolean success = cmd.applyTo(GlobalState.currentProgram, TaskMonitor.DUMMY);
-        Logging.debug("Define main success: " + success);
-        GlobalState.currentProgram.endTransaction(tid, true);
-        return success;
+        boolean commit = false;
+        try {
+            FunctionDefinitionDataType mainFuncSignature = new FunctionDefinitionDataType("main");
+            ParameterDefinitionImpl[] params = {
+                    new ParameterDefinitionImpl("argc", IntegerDataType.dataType, "argc"),
+                    new ParameterDefinitionImpl("argv", PointerDataType.dataType, "argv"),
+                    new ParameterDefinitionImpl("envp", PointerDataType.dataType, "envp")
+            };
+            mainFuncSignature.setArguments(params);
+            ApplyFunctionSignatureCmd cmd = new ApplyFunctionSignatureCmd(
+                    mainFunction.getEntryPoint(),
+                    mainFuncSignature,
+                    SourceType.USER_DEFINED
+            );
+            boolean success = cmd.applyTo(GlobalState.currentProgram, TaskMonitor.DUMMY);
+            Logging.debug("Define main success: " + success);
+            commit = success;
+            return success;
+        } finally {
+            GlobalState.currentProgram.endTransaction(tid, commit);
+        }
     }
 
     /**
@@ -184,7 +190,7 @@ public class Utils {
         }
         for (AbsVal oldSp : context.getOldSpKSet()) {
             if (absVal.getRegion().isLocal() && absVal.getOffset() >= 0 && !absVal.isBigVal()) {
-                AbsVal adjusted = AbsVal.getPtr(oldSp.getRegion(),
+                AbsVal adjusted = new AbsVal(oldSp.getRegion(),
                         oldSp.getValue() + absVal.getOffset());
                 res.add(adjusted);
             }

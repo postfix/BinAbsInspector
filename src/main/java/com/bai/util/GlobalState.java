@@ -7,13 +7,12 @@ import com.bai.env.TaintMap;
 import com.bai.env.funcs.FunctionModelManager;
 import com.bai.env.region.Heap;
 import com.bai.env.region.Local;
+import com.bai.solver.CFG;
+import com.bai.solver.CallGraph;
 import ghidra.app.script.GhidraScript;
+import ghidra.program.flatapi.FlatProgramAPI;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Program;
-
-import com.bai.solver.CFG;
-
-import ghidra.program.flatapi.FlatProgramAPI;
 
 /**
  * Global state of current analysis.
@@ -33,7 +32,13 @@ public class GlobalState {
     /** e_entry from ELF header **/
     public static Function eEntryFunction;
 
+    /** Active strict/scoped run session when executing via worker lifecycle. */
+    public static RunSession runSession;
+
     /**
+     * Resets subsystem pools and report state while preserving program/config bindings
+     * for backward compatibility with existing tests.
+     *
      * @hidden
      */
     public static void reset() {
@@ -42,11 +47,24 @@ public class GlobalState {
         Heap.resetPool();
         Local.resetPool();
         CFG.resetPool();
+        CallGraph.resetPool();
         TaintMap.reset();
         Logging.resetReports();
         FunctionModelManager.resetConfig();
         FunctionModelManager.resetStdContainers();
         ContextTransitionTable.reset();
         System.gc();
+    }
+
+    /**
+     * Resets all subsystem pools and clears run-scoped global references.
+     */
+    public static void resetAll() {
+        reset();
+        runSession = null;
+        currentProgram = null;
+        flatAPI = null;
+        arch = null;
+        eEntryFunction = null;
     }
 }

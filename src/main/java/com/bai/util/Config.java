@@ -62,13 +62,14 @@ public class Config {
 
         public static Config parseConfig(String fullArgs) {
             Config config = new Config();
-            if (fullArgs.isEmpty()) {
+            if (fullArgs == null || fullArgs.isEmpty()) {
                 return config;
             }
-            if (fullArgs.getBytes()[0] != '@' && fullArgs.getBytes()[1] != '@') {
+            if (fullArgs.length() < 2 || (fullArgs.charAt(0) != '@' && fullArgs.charAt(1) != '@')) {
                 System.out.println("Wrong parameters: <script parameters> should start with '@@'");
                 usage();
-                System.exit(-1);
+                throw new IllegalArgumentException(
+                        "Wrong parameters: <script parameters> should start with '@@'");
             }
             try {
                 String[] args = fullArgs.substring(2).split(" ");
@@ -107,7 +108,7 @@ public class Config {
             } catch (InvalidInputException | IllegalArgumentException e) {
                 System.out.println("Fail to parse config from: \"" + fullArgs + "\"");
                 usage();
-                System.exit(-1);
+                throw new IllegalArgumentException("Fail to parse config from: \"" + fullArgs + "\"", e);
             }
             System.out.println("Loaded config: " + config);
             return config;

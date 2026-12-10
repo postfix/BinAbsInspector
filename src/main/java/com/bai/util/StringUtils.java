@@ -30,6 +30,7 @@ import ghidra.program.model.data.WideCharDataType;
 import ghidra.program.model.listing.Function;
 import ghidra.program.util.string.FoundString;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -50,7 +51,6 @@ public class StringUtils {
     public static final int MAX_LEN = 0x100;
     private static final Pattern FORMAT_PATTERN = Pattern.compile("%\\.?\\d*([lLh]{0,2}[cdieEfgGosuxXpn])");
     private static final String TMP_NAME = "tmpname";
-    private static final DataType CHAR_PTR = PointerDataType.getPointer(CharDataType.dataType, -1);
 
     /**
      * Get string from an address with Ghidra API.
@@ -95,16 +95,14 @@ public class StringUtils {
             return DEFAULT_LEN;
         }
         ALoc ptrALoc = ALoc.getALoc(ptrAbsVal.getRegion(), ptrAbsVal.getValue(), 1);
-        if (ptrALoc.isGlobalReadable()) {
-            String str = getStringFromProgramData(GlobalState.flatAPI.toAddr(ptrAbsVal.getValue()));
-            return str == null ? 0 : str.length();
-        }
+        boolean foundInEnv = false;
 
         while (true) {
             Entry<ALoc, KSet> entry = absEnv.getOverlapEntry(ptrALoc);
             if (entry == null) {
                 break;
             }
+            foundInEnv = true;
             ALoc strALoc = entry.getKey();
             KSet strKSet = entry.getValue();
             if (!strKSet.isNormal() || !strKSet.isSingleton()) { // only consider singleton string.
@@ -121,15 +119,14 @@ public class StringUtils {
             ptrALoc = ALoc.getALoc(ptrAbsVal.getRegion(), ptrAbsVal.getValue() + offset, 1);
         }
 
-        if (offset != 0) {
+        if (foundInEnv) {
             return offset;
-        } else {
-            if (ptrALoc.isGlobalReadable()) {
-                String str = getStringFromProgramData(GlobalState.flatAPI.toAddr(ptrAbsVal.getValue()));
-                return str == null ? 0 : str.length();
-            }
-            return 0;
         }
+        if (ptrALoc.isGlobalReadable()) {
+            String str = getStringFromProgramData(GlobalState.flatAPI.toAddr(ptrAbsVal.getValue()));
+            return str == null ? 0 : str.length();
+        }
+        return 0;
     }
 
     /**
@@ -158,19 +155,18 @@ public class StringUtils {
             return res;
         }
         ALoc ptrALoc = ALoc.getALoc(ptrAbsVal.getRegion(), ptrAbsVal.getValue(), 1);
-        if (ptrALoc.isGlobalReadable()) {
-            return getStringFromProgramData(GlobalState.flatAPI.toAddr(ptrAbsVal.getValue()));
-        }
         int offset = 0;
         byte[] resByteArray = null;
+        boolean foundInEnv = false;
         while (true) {
             Entry<ALoc, KSet> entry = absEnv.getOverlapEntry(ptrALoc);
             if (entry == null) {
                 break;
             }
+            foundInEnv = true;
             KSet strKSet = entry.getValue();
             if (!strKSet.isNormal() || !strKSet.isSingleton()) {
-                break;
+                return null;
             }
             AbsVal strAbsVal = strKSet.iterator().next();
             byte[] strByteArray = getByteArray(strAbsVal, strKSet.getBits());
@@ -187,9 +183,9 @@ public class StringUtils {
 
         }
         if (resByteArray != null) {
-            return new String(resByteArray);
+            return new String(resByteArray, StandardCharsets.UTF_8);
         } else {
-            if (!ptrALoc.isGlobalReadable()) {
+            if (foundInEnv || !ptrALoc.isGlobalReadable()) {
                 return null;
             }
             return getStringFromProgramData(GlobalState.flatAPI.toAddr(ptrAbsVal.getValue()));
@@ -235,9 +231,9 @@ public class StringUtils {
                 }
                 KSet kSet = new KSet(idx * 8);
                 if (idx > 8) {
-                    kSet = kSet.insert(new AbsVal(new BigInteger(bytes)));
+                    kSet = kSet.insert(new AbsVal(new BigInteger(1, bytes)));
                 } else {
-                    kSet = kSet.insert(new AbsVal(new BigInteger(bytes).longValue()));
+                    kSet = kSet.insert(new AbsVal(new BigInteger(1, bytes).longValue()));
                 }
                 ALoc dstALoc = ALoc.getALoc(dstAbsVal.getRegion(), dstAbsVal.getValue() + offset, idx);
                 absEnv.set(dstALoc, kSet, true);
@@ -255,18 +251,19 @@ public class StringUtils {
             if (str == null) {
                 return false;
             }
-            byte[] tmp = str.getBytes();
-            byte[] bytes = new byte[Math.min(str.length(), size) + 1];
-            System.arraycopy(tmp, 0, bytes, 0, Math.min(str.length(), size));
+            byte[] tmp = str.getBytes(StandardCharsets.UTF_8);
+            int copyLen = Math.min(tmp.length, size);
+            byte[] bytes = new byte[copyLen + 1];
+            System.arraycopy(tmp, 0, bytes, 0, copyLen);
             if (GlobalState.arch.isLittleEndian()) {
                 ArrayUtils.reverse(bytes);
             }
             KSet kSet = new KSet(bytes.length * 8);
             AbsVal absVal;
             if (bytes.length > 8) {
-                absVal = new AbsVal(new BigInteger(bytes));
+                absVal = new AbsVal(new BigInteger(1, bytes));
             } else {
-                absVal = new AbsVal(new BigInteger(bytes).longValue());
+                absVal = new AbsVal(new BigInteger(1, bytes).longValue());
             }
             ALoc dstALoc = ALoc.getALoc(dstAbsVal.getRegion(), dstAbsVal.getValue(), bytes.length);
             absEnv.set(dstALoc, kSet.insert(absVal), true);

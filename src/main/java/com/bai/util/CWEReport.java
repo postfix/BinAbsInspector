@@ -41,6 +41,22 @@ public class CWEReport implements Message {
     }
 
     /**
+     * Get the checker version associated with this report.
+     * @return the version string.
+     */
+    public String getVersion() {
+        return version;
+    }
+
+    /**
+     * Get the details description of this report.
+     * @return the details string.
+     */
+    public String getDetails() {
+        return details;
+    }
+
+    /**
      * Get the context.
      * @return the context.
      */
@@ -89,12 +105,15 @@ public class CWEReport implements Message {
             msgBuilder.append(" [ ");
             long[] callString = context.getCallString();
             Function[] functions = context.getFuncs();
-            assert callString.length == functions.length;
-            for (int i = functions.length - 1; i >= 0; i--) {
+            int len = Math.min(callString.length, functions.length);
+            for (int i = len - 1; i >= 0; i--) {
                 if (functions[i] == null) {
                     continue;
                 }
-                msgBuilder.append(GlobalState.flatAPI.toAddr(callString[i]).toString());
+                String addrStr = GlobalState.flatAPI != null
+                        ? GlobalState.flatAPI.toAddr(callString[i]).toString()
+                        : "0x" + Long.toHexString(callString[i]);
+                msgBuilder.append(addrStr);
                 msgBuilder.append(" (");
                 msgBuilder.append(functions[i].getSymbol().getName());
                 msgBuilder.append(")");

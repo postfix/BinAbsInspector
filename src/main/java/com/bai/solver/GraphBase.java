@@ -1,69 +1,81 @@
 package com.bai.solver;
 
-
-import java.util.HashMap;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Directed graph base storing sequential node IDs, deterministic adjacency, and structural generation.
+ */
 public abstract class GraphBase<T> {
 
-
     /**
-     * Whether the graph is changed
+     * Whether the graph has unconsumed structural changes.
      */
     protected boolean changed = false;
 
     /**
-     * Map node's value to Node
+     * Map node's value to Node.
      */
-    private final Map<T, Node> nodeMap = new HashMap<>();
-
+    private final Map<T, Node> nodeMap = new LinkedHashMap<>();
 
     /**
-     * Map id to to node
+     * Nodes explicitly registered via {@link #addNode(Object)} or {@link #getNode(Object)}.
      */
-    protected final Map<Integer, T> idToNodeMap = new HashMap<>();
+    private final Set<T> explicitNodes = new LinkedHashSet<>();
 
     /**
-     * Map node to id
+     * Map id to node.
      */
-    protected final Map<T, Integer> nodeToIdMap = new HashMap<>();
-
+    protected final Map<Integer, T> idToNodeMap = new LinkedHashMap<>();
 
     /**
-     * used for depth first numbering
+     * Map node to id.
+     */
+    protected final Map<T, Integer> nodeToIdMap = new LinkedHashMap<>();
+
+    /**
+     * Used for depth-first numbering.
      */
     protected int num = 0;
 
-
+    /**
+     * Monotonically increasing node-ID allocator / high-water mark.
+     */
     protected int sum = 0;
 
     /**
-     * An array of integers, where the indexes represent the id of each node and
-     * the values are the depth-first numbering.
+     * Monotonic counter incremented on every structural mutation.
+     */
+    private long generation = 0L;
+
+    /**
+     * Array indexed by node ID holding depth-first numbering during WTO traversal.
      */
     protected int[] depthFirstNums = null;
 
     protected class Node {
 
-        private T value;
+        private final T value;
 
         /**
-         * The pred of this node
+         * The predecessors of this node.
          */
-        private Set<T> in = new HashSet<>();
+        private final Set<T> in = new LinkedHashSet<>();
 
         /**
-         * The succ of this node
+         * The successors of this node.
          */
-        private Set<T> out = new HashSet<>();
+        private final Set<T> out = new LinkedHashSet<>();
 
         /**
-         * Create a node from the given parameter
+         * Create a node from the given parameter.
          */
         public Node(T value) {
             this.value = value;
@@ -88,81 +100,184 @@ public abstract class GraphBase<T> {
     }
 
     /**
-     * Get a Node for the given value from the graph.
-     * This may create a new node if needed.
+     * Returns the monotonic structural generation counter.
+     */
+    public long getGeneration() {
+        return generation;
+    }
+
+    /**
+     * Returns {@code true} if {@code value} is currently present in this graph without mutating it.
+     */
+    public boolean containsNode(T value) {
+        return value != null && nodeMap.containsKey(value);
+    }
+
+    /**
+     * Explicitly registers {@code value} as a node in the graph so it survives edge deletion when isolated.
+     *
+     * @return {@code true} if the node was newly added to the graph
+     */
+    public boolean addNode(T value) {
+        if (value == null) {
+            return false;
+        }
+        explicitNodes.add(value);
+        if (nodeMap.containsKey(value)) {
+            return false;
+        }
+        createNode(value);
+        return true;
+    }
+
+    /**
+     * Get an explicitly registered {@link Node} for the given value, creating it if needed.
+     *
      * @param value The node's value
-     * @return the graph node.
+     * @return the graph node, or {@code null} if {@code value} is {@code null}
      */
     public Node getNode(T value) {
-        if (nodeMap.containsKey(value)) {
-            return nodeMap.get(value);
+        if (value == null) {
+            return null;
         }
+        explicitNodes.add(value);
+        Node existing = nodeMap.get(value);
+        if (existing != null) {
+            return existing;
+        }
+        return createNode(value);
+    }
+
+    private Node ensureNode(T value) {
+        Node existing = nodeMap.get(value);
+        if (existing != null) {
+            return existing;
+        }
+        return createNode(value);
+    }
+
+    private Node createNode(T value) {
         Node res = new Node(value);
         nodeMap.put(value, res);
         idToNodeMap.put(sum, value);
         nodeToIdMap.put(value, sum);
         sum++;
         changed = true;
+        generation++;
         return res;
     }
 
-
     /**
      * Create a graph edge with source and destination.
-     * This also creates the graph node of the given parameters if needed.
+     * Implicitly creates absent endpoints without adding them to {@code explicitNodes}.
+     * Leaves {@link #changed} unchanged if the edge already exists.
+     *
      * @param from the source node's value
      * @param to the destination node's value
      */
     public void addEdge(T from, T to) {
-        Node src = getNode(from);
-        Node dst = getNode(to);
+        if (from == null || to == null) {
+            return;
+        }
+        Node src = ensureNode(from);
+        Node dst = ensureNode(to);
         if (src.out.contains(to)) {
-            changed = false;
             return;
         }
         src.out.add(to);
         dst.in.add(from);
         changed = true;
+        generation++;
     }
 
     /**
      * Delete a graph edge with source and destination.
+     * Prunes isolated endpoints only if they were not explicitly registered via {@link #addNode} or {@link #getNode}.
+     *
      * @param from the source node's value
      * @param to the destination node's value
      */
     public void deleteEdge(T from, T to) {
+        if (from == null || to == null) {
+            return;
+        }
         Node src = nodeMap.get(from);
         Node dst = nodeMap.get(to);
         if (src == null || dst == null) {
             return;
         }
-
-        if (src.out.remove(to)) {
-            changed = true;
+        boolean removedOut = src.out.remove(to);
+        boolean removedIn = dst.in.remove(from);
+        if (!removedOut && !removedIn) {
+            return;
         }
-        if (dst.in.remove(from)) {
-            changed = true;
-        }
-        if (src.out.isEmpty() && src.in.isEmpty()) {
-            Integer srcId = nodeToIdMap.remove(from);
-            if (srcId != null) {
-                idToNodeMap.remove(srcId);
-            }
-            nodeMap.remove(from);
-        }
-        if (dst.out.isEmpty() && dst.in.isEmpty()) {
-            Integer dstId = nodeToIdMap.remove(to);
-            if (dstId != null) {
-                idToNodeMap.remove(dstId);
-            }
-            nodeMap.remove(to);
+        changed = true;
+        generation++;
+        pruneIfImplicitAndIsolated(from, src);
+        if (!Objects.equals(from, to)) {
+            pruneIfImplicitAndIsolated(to, dst);
         }
     }
 
     /**
-     * @hidden
-     * @deprecated Weird method, to be removed
-     * Reset predecessor relationship of a node
+     * Removes {@code value} and all of its incident edges from the graph.
+     * Implicit neighbors that become isolated are pruned.
+     *
+     * @return {@code true} if {@code value} was present and removed
+     */
+    public boolean removeNode(T value) {
+        if (value == null) {
+            return false;
+        }
+        Node target = nodeMap.get(value);
+        if (target == null) {
+            explicitNodes.remove(value);
+            return false;
+        }
+        for (T pred : new ArrayList<>(target.in)) {
+            Node predNode = nodeMap.get(pred);
+            if (predNode != null) {
+                predNode.out.remove(value);
+                if (!Objects.equals(pred, value)) {
+                    pruneIfImplicitAndIsolated(pred, predNode);
+                }
+            }
+        }
+        for (T succ : new ArrayList<>(target.out)) {
+            Node succNode = nodeMap.get(succ);
+            if (succNode != null) {
+                succNode.in.remove(value);
+                if (!Objects.equals(succ, value)) {
+                    pruneIfImplicitAndIsolated(succ, succNode);
+                }
+            }
+        }
+        target.in.clear();
+        target.out.clear();
+        explicitNodes.remove(value);
+        Integer id = nodeToIdMap.remove(value);
+        if (id != null) {
+            idToNodeMap.remove(id);
+        }
+        nodeMap.remove(value);
+        changed = true;
+        generation++;
+        return true;
+    }
+
+    private void pruneIfImplicitAndIsolated(T value, Node node) {
+        if (!explicitNodes.contains(value) && node.out.isEmpty() && node.in.isEmpty()) {
+            Integer id = nodeToIdMap.remove(value);
+            if (id != null) {
+                idToNodeMap.remove(id);
+            }
+            nodeMap.remove(value);
+        }
+    }
+
+    /**
+     * Reset predecessor relationships of a node.
+     *
      * @param node The node to be processed
      */
     public void resetPreds(T node) {
@@ -172,9 +287,8 @@ public abstract class GraphBase<T> {
     }
 
     /**
-     * @hidden
-     * @deprecated Weird method, to be removed
-     * Reset successor relationship of a node
+     * Reset successor relationships of a node.
+     *
      * @param node The node to be processed
      */
     public void resetSuccs(T node) {
@@ -184,91 +298,142 @@ public abstract class GraphBase<T> {
     }
 
     /**
-     * Return a list of the node's successors
+     * Return a list of the node's successors without mutating the graph.
+     *
      * @param value the node value
-     * @return Return a list of the node's successors
+     * @return list of the node's successors (empty if absent)
      */
     public List<T> getSuccs(T value) {
-        Node tmp = getNode(value);
-        return new LinkedList<>(tmp.out);
+        if (value == null) {
+            return new ArrayList<>();
+        }
+        Node tmp = nodeMap.get(value);
+        if (tmp == null) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(tmp.out);
     }
 
     /**
-     * Return an array of the node's successors
+     * Return an array of the node's successors without mutating the graph.
+     *
      * @param id the node's id
-     * @return Return an array of the node's successors
+     * @return array of successor node IDs
      */
     protected int[] getSuccs(int id) {
-        Node tmp = nodeMap.get(idToNodeMap.get(id));
-        int[] res = new int[tmp.out.size()];
-        if (tmp.out.size() == 0) {
-            return res;
+        T nodeVal = idToNodeMap.get(id);
+        Node tmp = nodeVal != null ? nodeMap.get(nodeVal) : null;
+        if (tmp == null || tmp.out.isEmpty()) {
+            return new int[0];
         }
+        int[] res = new int[tmp.out.size()];
         int i = 0;
         for (T t : tmp.out) {
-            res[i++] = nodeToIdMap.get(t);
+            Integer succId = nodeToIdMap.get(t);
+            if (succId != null) {
+                res[i++] = succId;
+            }
         }
-        return res;
-    }
-
-    /**
-     * Return a list of the node's predecessors
-     * @param value the node value
-     * @return Return a list of the node's predecessors
-     */
-    public List<T> getPreds(T value) {
-        Node tmp = getNode(value);
-        return new LinkedList<>(tmp.in);
-    }
-
-    /**
-     * Return an array of the node's predecessors
-     * @param id the node's id
-     * @return Return an array of the node's predecessors
-     */
-    protected int[] getPreds(int id) {
-        Node tmp = nodeMap.get(idToNodeMap.get(id));
-        int[] res = new int[tmp.in.size()];
-        if (tmp.in.size() == 0) {
+        if (i == res.length) {
             return res;
         }
-        int i = 0;
-        for (T t : tmp.in) {
-            res[i++] = nodeToIdMap.get(t);
-        }
-        return res;
+        int[] trimmed = new int[i];
+        System.arraycopy(res, 0, trimmed, 0, i);
+        return trimmed;
     }
 
     /**
-     * Check if the graph has a path from src to dst
-     * @param from The src node
-     * @param to The dst node
-     * @return True if it has a path from src to dst
+     * Return a list of the node's predecessors without mutating the graph.
+     *
+     * @param value the node value
+     * @return list of the node's predecessors (empty if absent)
      */
-    public boolean hasPath(T from, T to) {
-        int src = nodeToIdMap.get(from) == null ? -1 : nodeToIdMap.get(from);
-        int dst = nodeToIdMap.get(to) == null ? -1 : nodeToIdMap.get(to);
-        if (src == -1 || dst == -1) {
+    public List<T> getPreds(T value) {
+        if (value == null) {
+            return new ArrayList<>();
+        }
+        Node tmp = nodeMap.get(value);
+        if (tmp == null) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(tmp.in);
+    }
+
+    /**
+     * Return an array of the node's predecessors without mutating the graph.
+     *
+     * @param id the node's id
+     * @return array of predecessor node IDs
+     */
+    protected int[] getPreds(int id) {
+        T nodeVal = idToNodeMap.get(id);
+        Node tmp = nodeVal != null ? nodeMap.get(nodeVal) : null;
+        if (tmp == null || tmp.in.isEmpty()) {
+            return new int[0];
+        }
+        int[] res = new int[tmp.in.size()];
+        int i = 0;
+        for (T t : tmp.in) {
+            Integer predId = nodeToIdMap.get(t);
+            if (predId != null) {
+                res[i++] = predId;
+            }
+        }
+        if (i == res.length) {
+            return res;
+        }
+        int[] trimmed = new int[i];
+        System.arraycopy(res, 0, trimmed, 0, i);
+        return trimmed;
+    }
+
+    /**
+     * Check reachability from {@code from} to {@code to}.
+     *
+     * @param from the source node
+     * @param to the destination node
+     * @param allowZeroLength when {@code true}, {@code isReachable(x, x, true)} is {@code true} for any node in the graph;
+     *                        when {@code false}, requires a path of at least one edge (matching {@link #hasPath})
+     * @return {@code true} if {@code to} is reachable from {@code from}
+     */
+    public boolean isReachable(T from, T to, boolean allowZeroLength) {
+        if (from == null || to == null) {
             return false;
         }
-        LinkedList<Integer> workList = new LinkedList<>();
+        Integer src = nodeToIdMap.get(from);
+        Integer dst = nodeToIdMap.get(to);
+        if (src == null || dst == null) {
+            return false;
+        }
+        if (allowZeroLength && src.equals(dst)) {
+            return true;
+        }
+        ArrayDeque<Integer> workList = new ArrayDeque<>();
         Set<Integer> visited = new HashSet<>();
         workList.add(src);
         visited.add(src);
         while (!workList.isEmpty()) {
             int now = workList.remove();
-            for (Integer succ : getSuccs(now)) {
+            for (int succ : getSuccs(now)) {
                 if (succ == dst) {
                     return true;
                 }
-                if (visited.contains(succ)) {
-                    continue;
+                if (visited.add(succ)) {
+                    workList.add(succ);
                 }
-                visited.add(succ);
-                workList.add(succ);
             }
         }
         return false;
     }
-    
+
+    /**
+     * Check if the graph has a non-empty directed path (length {@code >= 1}) from {@code from} to {@code to}.
+     *
+     * @param from The src node
+     * @param to The dst node
+     * @return True if it has a path from src to dst
+     */
+    public boolean hasPath(T from, T to) {
+        return isReachable(from, to, false);
+    }
 }

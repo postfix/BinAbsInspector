@@ -96,22 +96,38 @@ public class Utils {
         return new PcodeOp(seq, PcodeOp.CALL, in, null);
     }
 
+    private static MockedStatic<CFG> cfgMockedStatic = null;
+
     /**
      * mock cfg for worklist init in Context constructor.
      */
     public static void mockCfgForContext() {
+        closeMockedCfg();
         CFG mockCFG = Mockito.mock(CFG.class);
         when(mockCFG.getSum()).thenReturn(10);
-        MockedStatic<CFG> mocked = Mockito.mockStatic(CFG.class);
-        mocked.when(() -> CFG.getCFG(any())).thenReturn(mockCFG);
+        cfgMockedStatic = Mockito.mockStatic(CFG.class);
+        cfgMockedStatic.when(() -> CFG.getCFG(any())).thenReturn(mockCFG);
     }
 
-    private static MockedStatic<Architecture> architectureMockedStatic = null;
+    /**
+     * Closes any active static {@link CFG} mock registered by {@link #mockCfgForContext()}.
+     */
+    public static void closeMockedCfg() {
+        if (cfgMockedStatic != null) {
+            cfgMockedStatic.close();
+            cfgMockedStatic = null;
+        }
+    }
 
     public static void mockArchitecture(boolean isLittleEndian) {
+        mockArchitecture(isLittleEndian, 4);
+    }
+
+    public static void mockArchitecture(boolean isLittleEndian, int pointerSize) {
         Architecture mockArch = Mockito.mock(Architecture.class);
         when(mockArch.isLittleEndian()).thenReturn(isLittleEndian);
-        when(mockArch.getDefaultPointerSize()).thenReturn(4);
+        when(mockArch.getDefaultPointerSize()).thenReturn(pointerSize);
+        when(mockArch.getWordBits()).thenReturn(pointerSize * 8);
         // fix test in PcodeVisitorTest.testVisitSUBPIECE
         when(mockArch.getPcIndex()).thenReturn(0x100);
         GlobalState.arch = mockArch;

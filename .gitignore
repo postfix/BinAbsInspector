@@ -10,6 +10,8 @@ dist/
 .idea/
 ghidra_test/
 *.sh
+!src/integration/resources/fixtures/build_fixtures.sh
+!container/*.sh
 gradle.properties
 .editorconfig
 /src/integration/resources/binaries

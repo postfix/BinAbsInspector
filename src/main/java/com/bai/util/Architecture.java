@@ -6,7 +6,9 @@ import com.bai.env.KSet;
 import com.bai.env.region.Global;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
+import java.util.Objects;
 
 /**
  * The Architecture specific utilities.
@@ -44,10 +46,13 @@ public class Architecture {
     private int spIndex;
 
     public Architecture(Program program) {
+        Objects.requireNonNull(program, "program");
         processor = program.getLanguage().getProcessor().toString();
         isLittleEndian = !program.getMemory().isBigEndian();
-        wordBits = program.getAddressFactory().getDefaultAddressSpace().getSize();
         defaultPointerSize = program.getDefaultPointerSize();
+        wordBits = defaultPointerSize > 0
+                ? defaultPointerSize * 8
+                : program.getAddressFactory().getDefaultAddressSpace().getSize();
         pcIndex = program.getLanguage().getProgramCounter().getOffset();
 
         switch (processor) {
@@ -68,10 +73,10 @@ public class Architecture {
                     spIndex = X86_64_SP_INDEX;
                     break;
                 }
-                // fallthrough to error if invalid defaultPointerSize
+                throw new UnsupportedArchitectureException(
+                        "Unsupported x86 pointer size: " + defaultPointerSize);
             default:
-                Logging.error("Unsupported architecture.");
-                System.exit(-1);
+                throw new UnsupportedArchitectureException("Unsupported architecture: " + processor);
         }
     }
 
@@ -173,13 +178,24 @@ public class Architecture {
                 pcValue = currentAddress.getOffset();
                 break;
             case "x86":
-                pcValue = GlobalState.flatAPI.getInstructionAfter(currentAddress).getAddress().getOffset();
+                Instruction instruction = GlobalState.currentProgram != null
+                        && GlobalState.currentProgram.getListing() != null
+                        ? GlobalState.currentProgram.getListing().getInstructionAt(currentAddress)
+                        : null;
+                if (instruction == null && GlobalState.flatAPI != null) {
+                    instruction = GlobalState.flatAPI.getInstructionAt(currentAddress);
+                }
+                if (instruction == null) {
+                    Logging.error("getPcKSet(): missing instruction at " + currentAddress);
+                    return pcKSet;
+                }
+                pcValue = currentAddress.add(instruction.getLength()).getOffset();
                 break;
             default:
                 Logging.error("getPCKSet(): unsupported architecture");
                 return pcKSet;
         }
-        pcKSet = pcKSet.insert(AbsVal.getPtr(Global.getInstance(), pcValue));
+        pcKSet = pcKSet.insert(new AbsVal(Global.getInstance(), pcValue));
         return pcKSet;
     }
 
