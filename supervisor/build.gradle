@@ -1,0 +1,158 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+plugins {
+    id 'java'
+    id 'jacoco'
+}
+
+group = 'com.bai'
+version = '1.0.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+dependencies {
+    implementation project(':contract')
+    implementation 'com.networknt:json-schema-validator:2.0.8'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll(['-Xlint:unchecked', '-Xlint:deprecation'])
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes(
+            'Main-Class': 'com.bai.supervisor.BaiCli',
+            'Implementation-Title': 'BinAbsInspector Supervisor',
+            'Implementation-Version': project.version.toString()
+        )
+    }
+}
+
+def configureSupervisorTestTask = { Test t, boolean assertionsEnabled ->
+    t.useJUnit()
+    t.enableAssertions = assertionsEnabled
+    t.testLogging {
+        events "passed", "skipped", "failed"
+        showExceptions = true
+        exceptionFormat = "full"
+        showCauses = true
+        showStackTraces = true
+        showStandardStreams = false
+    }
+}
+
+tasks.named('test', Test) { Test t ->
+    configureSupervisorTestTask(t, true)
+    finalizedBy tasks.named('jacocoTestReport')
+}
+
+tasks.register('testAssertionsOff', Test) { Test t ->
+    group = 'verification'
+    description = 'Runs :supervisor unit tests with Java assertions disabled (-da).'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    configureSupervisorTestTask(t, false)
+}
+
+tasks.named('jacocoTestReport', JacocoReport) {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+def ociImageRefProp = project.providers.gradleProperty('ociImageRef')
+def pinsOutputFileProp = project.providers.gradleProperty('outputFile')
+def defaultGeneratedPins = layout.buildDirectory.file('generated/runtime-pins.json')
+def supervisorProjectDir = layout.projectDirectory.asFile
+
+tasks.register('generateRuntimePins', JavaExec) {
+    group = 'distribution'
+    description = 'Generates canonical runtime-pins.json from embedded :contract profile manifests.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.bai.supervisor.VersionCommand'
+    doFirst {
+        def ref = ociImageRefProp.orNull
+        if (ref == null || ref.trim().isEmpty()) {
+            throw new GradleException('-PociImageRef=... is required for :supervisor:generateRuntimePins')
+        }
+        def outFile
+        if (pinsOutputFileProp.isPresent()) {
+            def raw = new File(pinsOutputFileProp.get())
+            outFile = raw.isAbsolute() ? raw : new File(supervisorProjectDir, pinsOutputFileProp.get())
+        } else {
+            outFile = defaultGeneratedPins.get().asFile
+        }
+        outFile.parentFile.mkdirs()
+        args = ['--generate-runtime-pins', ref.trim(), outFile.absolutePath]
+    }
+}
+
+tasks.register('cliDist') {
+    group = 'distribution'
+    description = 'Assembles build/cliDist/ containing lib/, conf/runtime-pins.json (if generated), and bin/bai.'
+    dependsOn tasks.named('jar')
+    def supervisorJarFile = tasks.named('jar').flatMap { it.archiveFile }
+    def runtimeJars = configurations.runtimeClasspath
+    def distDirProvider = layout.buildDirectory.dir('cliDist')
+    inputs.file(supervisorJarFile)
+    inputs.files(runtimeJars)
+    outputs.dir(distDirProvider)
+    doLast {
+        def distDir = distDirProvider.get().asFile
+        def libDir = new File(distDir, 'lib')
+        def confDir = new File(distDir, 'conf')
+        def binDir = new File(distDir, 'bin')
+
+        if (libDir.exists()) {
+            libDir.listFiles()?.each { it.delete() }
+        }
+        libDir.mkdirs()
+        confDir.mkdirs()
+        binDir.mkdirs()
+
+        def mainJar = supervisorJarFile.get().asFile
+        Files.copy(mainJar.toPath(), new File(libDir, mainJar.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        runtimeJars.files.each { jarFile ->
+            if (jarFile.isFile()) {
+                Files.copy(jarFile.toPath(), new File(libDir, jarFile.name).toPath(),
+                        StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+
+        def generatedPins = defaultGeneratedPins.get().asFile
+        if (generatedPins.isFile()) {
+            Files.copy(generatedPins.toPath(), new File(confDir, 'runtime-pins.json').toPath(),
+                    StandardCopyOption.REPLACE_EXISTING)
+        }
+
+        def baiScript = new File(binDir, 'bai')
+        baiScript.setText('''#!/usr/bin/env sh
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+BAI_HOME=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+export BAI_HOME
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+    JAVA_BIN="$JAVA_HOME/bin/java"
+else
+    JAVA_BIN="java"
+fi
+exec "$JAVA_BIN" -cp "$BAI_HOME/lib/*" com.bai.supervisor.BaiCli "$@"
+''', 'UTF-8')
+        baiScript.setExecutable(true, false)
+    }
+}
