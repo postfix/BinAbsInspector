@@ -1,3 +1,4 @@
+import com.bai.checkers.CheckerManager;
 import com.bai.env.funcs.FunctionModelManager;
 import com.bai.util.Utils;
 import ghidra.app.plugin.core.analysis.AutoAnalysisManager;
@@ -57,12 +58,14 @@ public abstract class IntegrationTestBase extends AbstractGhidraHeadlessIntegrat
         Function mainFunction = functions.get(0);
         InterSolver solver = new InterSolver(mainFunction, true);
         solver.run();
+        CheckerManager.runLegacyPostConvergenceCheckers();
     }
 
     protected void analyzeFromAddress(Program program, Address address) {
         Function startFunction = GlobalState.flatAPI.getFunctionAt(address);
         InterSolver solver = new InterSolver(startFunction, false);
         solver.run();
+        CheckerManager.runLegacyPostConvergenceCheckers();
     }
 
     protected List<Context> getAllContexts() {

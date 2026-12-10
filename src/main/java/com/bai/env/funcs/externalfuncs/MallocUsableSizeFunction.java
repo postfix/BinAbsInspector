@@ -59,7 +59,7 @@ public class MallocUsableSizeFunction extends ExternalFunctionBase {
     }
 
     /**
-     * Resolves concrete allocation size from {@link HeapStateMap} or {@link Heap#getSize()}.
+     * Resolves concrete allocation size from {@link com.bai.env.HeapStateMap} or legacy {@link Heap} size metadata.
      */
     public static KSet resolveHeapSizeKSet(AbsEnv env, KSet ptrKSet, int retBits) {
         if (ptrKSet == null || !ptrKSet.isNormal()) {

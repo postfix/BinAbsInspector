@@ -23,6 +23,7 @@ import com.bai.util.Architecture;
 import com.bai.util.Config;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
+import com.bai.util.UnsupportedArchitectureException;
 import com.bai.util.Utils;
 import java.awt.Color;
 import java.util.List;
@@ -152,13 +153,20 @@ public class BinAbsInspector extends GhidraScript {
         } else {
             Utils.loadCustomExternalFunctionFromLabelHistory(GlobalState.currentProgram);
         }
-        GlobalState.arch = new Architecture(GlobalState.currentProgram);
+        try {
+            GlobalState.arch = new Architecture(GlobalState.currentProgram);
+        } catch (UnsupportedArchitectureException e) {
+            Logging.error("Unsupported architecture: " + e.getMessage());
+            GlobalState.reset();
+            return;
+        }
         boolean success = analyze();
         if (!success) {
             Logging.error("Failed to analyze the program: no entrypoint.");
             return;
         }
         Logging.info("Running checkers");
+        CheckerManager.runLegacyPostConvergenceCheckers();
         CheckerManager.runCheckers(GlobalState.config);
         // Completion marker: warn level so it survives the -json log config. Absent on timeout or early exit.
         if (Context.isTimedOut()) {

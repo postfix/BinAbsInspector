@@ -249,9 +249,12 @@ public class MemoryCorruption {
         String normName = normalizeSymbolName(symbolName);
         if (callee != null && preEnv != null) {
             GhidraAbiAdapter abiAdapter = CheckerBase.resolveAbiAdapter();
+            GhidraAbiAdapter.CallStage callStage = fact.tailCall()
+                    ? GhidraAbiAdapter.CallStage.PRE_CALL
+                    : GhidraAbiAdapter.CallStage.AT_CALL_OP;
             if (isFreeSymbolName(normName)) {
                 int freeArgIdx = "HeapFree".equals(normName) ? 2 : 0;
-                KSet argKSet = resolveCallArgKSet(callee, null, freeArgIdx, preEnv, abiAdapter);
+                KSet argKSet = resolveCallArgKSet(callee, null, freeArgIdx, preEnv, abiAdapter, callStage);
                 findings.addAll(evaluatePointerAccess(
                         argKSet, 1, preEnv, address, context, callee, TYPE_ARGS, freeArgIdx, null));
                 return;
@@ -264,7 +267,7 @@ public class MemoryCorruption {
                 paramCount = signature.getArguments().length;
             }
             for (int i = 0; i < paramCount; i++) {
-                KSet pKSet = resolveCallArgKSet(callee, signature, i, preEnv, abiAdapter);
+                KSet pKSet = resolveCallArgKSet(callee, signature, i, preEnv, abiAdapter, callStage);
                 if (pKSet == null || pKSet.isBot()) {
                     continue;
                 }
@@ -289,11 +292,12 @@ public class MemoryCorruption {
             FunctionDefinition signature,
             int argIndex,
             AbsEnv env,
-            GhidraAbiAdapter abiAdapter) {
+            GhidraAbiAdapter abiAdapter,
+            GhidraAbiAdapter.CallStage callStage) {
         if (signature != null) {
             return ExternalFunctionBase.getVarArgsParamKSet(callee, signature, argIndex, env);
         }
-        return CheckerBase.getParamKSet(callee, argIndex, env, abiAdapter, true);
+        return CheckerBase.getParamKSet(callee, argIndex, env, abiAdapter, true, callStage);
     }
 
     private static KSet resolveFactPointerKSet(FinalizedOpFact fact, AbsEnv env, int inputIdx) {
@@ -1032,7 +1036,8 @@ public class MemoryCorruption {
         }
 
         for (int i = 0; i < paramCount; i++) {
-            KSet pKset = resolveCallArgKSet(calleeFunc, signature, i, inOutEnv, abiAdapter);
+            KSet pKset = resolveCallArgKSet(
+                    calleeFunc, signature, i, inOutEnv, abiAdapter, GhidraAbiAdapter.CallStage.PRE_CALL);
             if (!pKset.isNormal()) {
                 continue;
             }

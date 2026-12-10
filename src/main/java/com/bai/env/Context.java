@@ -267,6 +267,14 @@ public class Context {
     }
 
     /**
+     * Get the abstract environment before an address under this context,
+     * or {@code null} ({@code ⊥_env}) if the address has not yet been reached.
+     */
+    public AbsEnv getValueBeforeOrNull(Address addr) {
+        return inValues.get(addr);
+    }
+
+    /**
      * Get the abstract environment before an address under this context.
      */
     public AbsEnv getValueBefore(Address addr) {
@@ -414,15 +422,22 @@ public class Context {
         if (isMain) {
             prepareMainAbsEnv(env, callee);
         }
-        AbsEnv oldInit = getValueBefore(entry);
-
-        AbsEnv res = oldInit.join(env);
-        if (res != null) {
-            setValueBefore(entry, res);
+        AbsEnv oldInit = getValueBeforeOrNull(entry);
+        AbsEnv.JoinResult jr = AbsEnv.joinWithChange(oldInit, env);
+        if (jr.changed() && jr.merged() != null) {
+            setValueBefore(entry, jr.merged());
             insertToWorklist(entry);
             return true;
         }
         return false;
+    }
+
+    /**
+     * @hidden
+     * Clears pending items from this context's intraprocedural worklist.
+     */
+    public void clearWorklist() {
+        worklist.clear();
     }
 
     /**

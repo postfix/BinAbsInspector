@@ -78,9 +78,36 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback) {
+        return getParamALocs(
+                function, paramIdx, absEnv, abiAdapter, allowAbiFallback, GhidraAbiAdapter.CallStage.PRE_CALL);
+    }
+
+    /**
+     * Resolves parameter storage {@link ALoc}s using {@link GhidraAbiAdapter} at the requested
+     * {@link GhidraAbiAdapter.CallStage}, optionally falling back to the adapter's
+     * {@code PrototypeModel} when {@code function} declares fewer parameters than {@code paramIdx}.
+     *
+     * @param function the callee function (or thunk).
+     * @param paramIdx 0-based parameter index.
+     * @param absEnv the abstract environment at the call site.
+     * @param abiAdapter optional ABI adapter for read-only calling-convention resolution.
+     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
+     * @param callStage call-site stack-pointer stage ({@code PRE_CALL} vs {@code AT_CALL_OP}).
+     * @return a list of parameter {@link ALoc}s.
+     */
+    public static List<ALoc> getParamALocs(
+            Function function,
+            int paramIdx,
+            AbsEnv absEnv,
+            GhidraAbiAdapter abiAdapter,
+            boolean allowAbiFallback,
+            GhidraAbiAdapter.CallStage callStage) {
         if (function == null || absEnv == null || paramIdx < 0) {
             return new ArrayList<>();
         }
+        GhidraAbiAdapter.CallStage effectiveStage = callStage != null
+                ? callStage
+                : GhidraAbiAdapter.CallStage.PRE_CALL;
         Function target = GhidraAbiAdapter.unwrapThunk(function);
         Parameter parameter = target != null ? target.getParameter(paramIdx) : null;
         if (parameter == null) {
@@ -96,17 +123,20 @@ public abstract class CheckerBase {
                 if (rawStorage != null && !rawStorage.isVoidStorage()
                         && !rawStorage.isBadStorage() && !rawStorage.isUnassignedStorage()) {
                     VariableStorage adjusted = abiAdapter.getParameterStorage(
-                            function, paramIdx, GhidraAbiAdapter.CallStage.PRE_CALL);
+                            function, paramIdx, effectiveStage);
                     return storageToALocs(adjusted, absEnv, 0L);
                 }
                 Varnode mockVarnode = parameter.getLastStorageVarnode();
                 if (mockVarnode == null) {
                     return new ArrayList<>();
                 }
-                return varnodeToALocs(mockVarnode, absEnv, computeLegacyStackShift(abiAdapter));
+                long legacyShift = effectiveStage.isPreReturnAddressPush()
+                        ? computeLegacyStackShift(abiAdapter)
+                        : 0L;
+                return varnodeToALocs(mockVarnode, absEnv, legacyShift);
             }
             VariableStorage fallbackStorage = abiAdapter.getParameterStorage(
-                    function, paramIdx, GhidraAbiAdapter.CallStage.PRE_CALL);
+                    function, paramIdx, effectiveStage);
             return storageToALocs(fallbackStorage, absEnv, 0L);
         }
 
@@ -120,11 +150,14 @@ public abstract class CheckerBase {
             if (rawStorage != null && !rawStorage.isVoidStorage()
                     && !rawStorage.isBadStorage() && !rawStorage.isUnassignedStorage()) {
                 VariableStorage adjusted = legacyAdapter.getParameterStorage(
-                        function, paramIdx, GhidraAbiAdapter.CallStage.PRE_CALL);
+                        function, paramIdx, effectiveStage);
                 return storageToALocs(adjusted, absEnv, 0L);
             }
         }
-        return varnodeToALocs(varnode, absEnv, computeLegacyStackShift(null));
+        long legacyShift = effectiveStage.isPreReturnAddressPush()
+                ? computeLegacyStackShift(null)
+                : 0L;
+        return varnodeToALocs(varnode, absEnv, legacyShift);
     }
 
     /**
@@ -172,9 +205,32 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback) {
+        return getParamKSet(
+                function, paramIdx, absEnv, abiAdapter, allowAbiFallback, GhidraAbiAdapter.CallStage.PRE_CALL);
+    }
+
+    /**
+     * Joins {@link KSet} values across parameter {@link ALoc}s resolved via {@code abiAdapter}
+     * at the specified {@link GhidraAbiAdapter.CallStage}.
+     *
+     * @param function the callee function (or thunk).
+     * @param paramIdx 0-based parameter index.
+     * @param absEnv the abstract environment at the call site.
+     * @param abiAdapter optional ABI adapter for read-only parameter resolution.
+     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
+     * @param callStage call-site stack-pointer stage ({@code PRE_CALL} vs {@code AT_CALL_OP}).
+     * @return the joined {@link KSet}, or {@code BOT} when no entry is found.
+     */
+    public static KSet getParamKSet(
+            Function function,
+            int paramIdx,
+            AbsEnv absEnv,
+            GhidraAbiAdapter abiAdapter,
+            boolean allowAbiFallback,
+            GhidraAbiAdapter.CallStage callStage) {
         KSet res = null;
         if (absEnv != null) {
-            for (ALoc aLoc : getParamALocs(function, paramIdx, absEnv, abiAdapter, allowAbiFallback)) {
+            for (ALoc aLoc : getParamALocs(function, paramIdx, absEnv, abiAdapter, allowAbiFallback, callStage)) {
                 KSet tmp = absEnv.get(aLoc);
                 if (tmp == null) {
                     continue;

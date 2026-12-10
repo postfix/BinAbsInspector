@@ -100,7 +100,15 @@ public class CheckerManager {
             EvaluationSummary memSummary = MemoryCorruption.evaluateOpFact(fact);
             MemoryCorruption.reportDefiniteFindings(memSummary.findings());
             List<OverflowFinding> intFindings = IntegerOverflowUnderflow.evaluateOpFact(fact);
-            IntegerOverflowUnderflow.reportDefiniteFindings(intFindings);
+            if (!intFindings.isEmpty()) {
+                List<OverflowFinding> legacyOverflowOnly = new ArrayList<>(intFindings.size());
+                for (OverflowFinding finding : intFindings) {
+                    if (!IntegerOverflowUnderflow.CWE191.equals(finding.cwe())) {
+                        legacyOverflowOnly.add(finding);
+                    }
+                }
+                IntegerOverflowUnderflow.reportDefiniteFindings(legacyOverflowOnly);
+            }
         }
     }
 
@@ -152,10 +160,19 @@ public class CheckerManager {
                 }
                 AbsEnv workingOutEnv = new AbsEnv(inEnv);
                 AbsEnv workingTmpEnv = new AbsEnv();
+                boolean instrHasCall = false;
+                for (int i = 0; i < instrOps.opCount(); i++) {
+                    int opCode = instrOps.op(i).getOpcode();
+                    if (opCode == PcodeOp.CALL || opCode == PcodeOp.CALLIND) {
+                        instrHasCall = true;
+                        break;
+                    }
+                }
                 for (int opIdx = 0; opIdx < instrOps.opCount(); opIdx++) {
                     PcodeOp op = instrOps.op(opIdx);
                     FinalizedOpFact fact = replayOpAndBuildFact(
-                            op, opIdx, instrOps.opId(opIdx), addr, ctx, workingOutEnv, workingTmpEnv);
+                            op, opIdx, instrOps.opId(opIdx), addr, ctx, workingOutEnv, workingTmpEnv,
+                            instrHasCall);
                     if (fact != null) {
                         collected.add(fact);
                     }
@@ -182,14 +199,15 @@ public class CheckerManager {
             Address addr,
             Context ctx,
             AbsEnv outEnv,
-            AbsEnv tmpEnv) {
+            AbsEnv tmpEnv,
+            boolean instrHasCall) {
         if (op == null) {
             return null;
         }
         int opcode = op.getOpcode();
         return switch (opcode) {
             case PcodeOp.LOAD -> replayLoad(op, opIdx, opId, addr, ctx, outEnv, tmpEnv);
-            case PcodeOp.STORE -> replayStore(op, opIdx, opId, addr, ctx, outEnv, tmpEnv);
+            case PcodeOp.STORE -> replayStore(op, opIdx, opId, addr, ctx, outEnv, tmpEnv, instrHasCall);
             case PcodeOp.CALL, PcodeOp.CALLIND -> replayCall(op, opIdx, opId, addr, ctx, outEnv, tmpEnv, opcode);
             case PcodeOp.INT_ADD, PcodeOp.INT_SUB, PcodeOp.INT_MULT, PcodeOp.INT_LEFT, PcodeOp.INT_2COMP ->
                     replayTrackedAlu(op, opIdx, opId, addr, ctx, outEnv, tmpEnv, opcode);
@@ -237,7 +255,8 @@ public class CheckerManager {
             Address addr,
             Context ctx,
             AbsEnv outEnv,
-            AbsEnv tmpEnv) {
+            AbsEnv tmpEnv,
+            boolean instrHasCall) {
         KSet spaceKSet = readVarnode(op.getInput(0), outEnv, tmpEnv);
         KSet dstPtrKSet = readVarnode(op.getInput(1), outEnv, tmpEnv);
         KSet srcKSet = readVarnode(op.getInput(2), outEnv, tmpEnv);
@@ -245,9 +264,13 @@ public class CheckerManager {
                 ? op.getInput(2).getSize()
                 : 1;
         AbsEnv preSnapshot = new AbsEnv(outEnv);
+        readOnlyStore(dstPtrKSet, srcKSet, width, outEnv, ctx);
+        if (instrHasCall) {
+            // Skip CALL/CALLIND return-address push STORE extents (not source memory accesses).
+            return null;
+        }
         List<AccessExtent> extents = buildExtents(
                 dstPtrKSet, width, preSnapshot, LocalAccessKind.FIXED_SCALAR_SLOT);
-        readOnlyStore(dstPtrKSet, srcKSet, width, outEnv, ctx);
         return FinalizedOpFact.builder(FactKind.PCODE_OP)
                 .opId(opId)
                 .instructionAddress(addr)

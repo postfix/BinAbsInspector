@@ -1549,7 +1549,54 @@ public class ConstraintSolver implements AutoCloseable {
             }
             return (BitVecExpr) expr;
         }
+        BitVecExpr sliced = findEnclosingBVExprSlice(aloc);
+        if (sliced != null) {
+            return sliced;
+        }
         return getBVExprDef(aloc);
+    }
+
+    private BitVecExpr findEnclosingBVExprSlice(ALoc aloc) {
+        if (aloc == null || aloc.getLen() <= 0 || aLocExprHashMap.isEmpty()) {
+            return null;
+        }
+        long aBegin = aloc.getBegin();
+        long aEnd = aBegin + aloc.getLen();
+        for (Map.Entry<ALoc, Expr> entry : aLocExprHashMap.entrySet()) {
+            ALoc parentLoc = entry.getKey();
+            if (parentLoc == null
+                    || parentLoc.getLen() <= aloc.getLen()
+                    || !parentLoc.getRegion().equals(aloc.getRegion())) {
+                continue;
+            }
+            long pBegin = parentLoc.getBegin();
+            long pEnd = pBegin + parentLoc.getLen();
+            if (pBegin > aBegin || aEnd > pEnd) {
+                continue;
+            }
+            if (!(entry.getValue() instanceof BitVecExpr parentBv)) {
+                continue;
+            }
+            int parentBits = parentLoc.getLen() * 8;
+            if (parentBv.getSortSize() != parentBits) {
+                continue;
+            }
+            boolean littleEndian = GlobalState.arch == null || GlobalState.arch.isLittleEndian();
+            int sliceBits = aloc.getLen() * 8;
+            int lowBit;
+            int highBit;
+            if (littleEndian) {
+                lowBit = (int) ((aBegin - pBegin) * 8L);
+                highBit = lowBit + sliceBits - 1;
+            } else {
+                highBit = parentBits - 1 - (int) ((aBegin - pBegin) * 8L);
+                lowBit = highBit - sliceBits + 1;
+            }
+            if (lowBit >= 0 && highBit < parentBits && lowBit <= highBit) {
+                return z3Ctx.mkExtract(highBit, lowBit, parentBv);
+            }
+        }
+        return null;
     }
 
     private BitVecExpr getBVExprUse(Varnode varnode) {
