@@ -26,6 +26,14 @@ public class Reg extends RegionBase {
      * @hidden
      */
     @Override
+    public void setSize(long size) {
+        throw new UnsupportedOperationException("Cannot resize singleton Reg region");
+    }
+
+    /**
+     * @hidden
+     */
+    @Override
     public boolean equals(Object obj) {
         return obj == this;
     }
@@ -42,6 +50,7 @@ public class Reg extends RegionBase {
      * @hidden
      * @deprecated Improper method design, to be changed.
      */
+    @Deprecated
     public static ALoc getALoc(String registerName) {
         return ALoc.getALoc(Reg.getInstance(),
                 GlobalState.currentProgram.getRegister(registerName).getOffset(),

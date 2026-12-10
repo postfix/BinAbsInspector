@@ -42,4 +42,18 @@ public class HeapTest {
         Assert.assertEquals(h1, h3);
         Assert.assertNotEquals(h2, h3);
     }
+
+    @Test
+    public void testImmutableIdentityMetadataAndRegionId() {
+        Address a1 = Mockito.mock(Address.class);
+        Context c1 = Mockito.mock(Context.class);
+        Heap h1 = Heap.getHeap(a1, c1);
+        Assert.assertSame(a1, h1.getSiteAddress());
+        Assert.assertSame(a1, h1.getAllocAddress());
+        Assert.assertSame(c1, h1.getContext());
+
+        Heap hInvalid = h1.toInvalid(a1);
+        Assert.assertEquals(h1.getRegionId(), hInvalid.getRegionId());
+        Assert.assertEquals(h1.getSiteAddress(), hInvalid.getSiteAddress());
+    }
 }

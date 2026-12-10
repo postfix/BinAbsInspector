@@ -16,26 +16,32 @@ public abstract class RegionBase {
     protected static final int TYPE_LOCAL = 2; // valid
     protected static final int TYPE_HEAP = 3; // valid
     protected static final int TYPE_UNIQUE = 4;
+    protected static final int TYPE_EXTERNAL = 5;
 
-    private static long accumulator = 0x10000;
+    private static long accumulator = 0x10000L;
+    private static long nextInstanceId = 0L;
+
+    protected final long instanceId;
 
     protected RegionBase(int type, long size) {
         this.kind = type;
         this.size = size;
+        this.instanceId = nextInstanceId++;
         switch (type) {
             case TYPE_GLOBAL:
             case TYPE_REG:
             case TYPE_UNIQUE:
+            case TYPE_EXTERNAL:
                 this.base = 0;
                 break;
             case TYPE_LOCAL:
-                this.base = getBase(size) + size;
+                this.base = (getBase(size) + size) & getWordBitsMask();
                 break;
             case TYPE_HEAP:
                 this.base = getBase(size);
                 break;
             default:
-                assert false : "Unreachable!";
+                throw new IllegalArgumentException("Unknown region type: " + type);
         }
     }
 
@@ -75,10 +81,28 @@ public abstract class RegionBase {
     }
 
     /**
-     * Setter for the size of this region
+     * Check if this is an External symbol region.
+     */
+    public boolean isExternal() {
+        return kind == TYPE_EXTERNAL;
+    }
+
+    /**
+     * Setter for the size of this region.
+     * Rejected with {@link UnsupportedOperationException} for singleton/immutable regions.
      */
     public void setSize(long size) {
+        if (isGlobal() || isReg() || isUnique() || isExternal()) {
+            throw new UnsupportedOperationException("Cannot resize singleton/immutable region: " + this);
+        }
         this.size = size;
+    }
+
+    /**
+     * Returns the monotonic per-run region instance ID.
+     */
+    public long getInstanceId() {
+        return instanceId;
     }
 
     /**
@@ -102,14 +126,25 @@ public abstract class RegionBase {
         return base;
     }
 
+    private static long getWordBitsMask() {
+        int bits = GlobalState.arch != null ? GlobalState.arch.getWordBits() : 64;
+        return (bits >= 64) ? -1L : (1L << bits) - 1;
+    }
+
     // thread-unsafe
     protected static long getBase(long increment) {
         long res = accumulator;
         accumulator += increment;
-        int bits = GlobalState.arch.getWordBits();
-        long mask = (bits == 64) ? -1L : (1L << bits) - 1;
-        accumulator &= mask;
+        accumulator &= getWordBitsMask();
         return res;
+    }
+
+    /**
+     * Resets the synthetic region base bump allocator between runs.
+     */
+    public static void resetAccumulator() {
+        accumulator = 0x10000L;
+        nextInstanceId = 0L;
     }
 
     /**
@@ -140,6 +175,9 @@ public abstract class RegionBase {
                 return "REG";
             case TYPE_UNIQUE:
                 return "UNIQUE";
+            case TYPE_EXTERNAL:
+                External external = (External) this;
+                return external.getSymbolName() + "@External";
             default:
                 return null;
         }

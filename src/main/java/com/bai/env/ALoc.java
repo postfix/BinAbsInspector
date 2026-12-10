@@ -1,40 +1,94 @@
 package com.bai.env;
 
-import ghidra.program.model.address.Address;
-import ghidra.program.model.lang.Register;
-import ghidra.program.model.mem.MemoryBlock;
-import ghidra.program.model.pcode.Varnode;
+import com.bai.env.region.External;
 import com.bai.env.region.Global;
+import com.bai.env.region.Heap;
+import com.bai.env.region.Local;
 import com.bai.env.region.Reg;
 import com.bai.env.region.RegionBase;
 import com.bai.env.region.Unique;
 import com.bai.util.GlobalState;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSpace;
+import ghidra.program.model.lang.Register;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Abstract Location **/
 public class ALoc implements Comparable<ALoc> {
 
+    /**
+     * Deterministic total order over {@link RegionBase} instances using region kind and stable identity
+     * (never {@code hashCode()}).
+     */
+    public static final Comparator<RegionBase> REGION_COMPARATOR = (r1, r2) -> {
+        if (r1 == r2 || Objects.equals(r1, r2)) {
+            return 0;
+        }
+        if (r1 == null) {
+            return -1;
+        }
+        if (r2 == null) {
+            return 1;
+        }
+        int kindCmp = Integer.compare(r1.getKind(), r2.getKind());
+        if (kindCmp != 0) {
+            return kindCmp;
+        }
+        if (r1 instanceof Local l1 && r2 instanceof Local l2) {
+            int fnCmp = compareFunctions(l1.getFunction(), l2.getFunction());
+            if (fnCmp != 0) {
+                return fnCmp;
+            }
+        } else if (r1 instanceof Heap h1 && r2 instanceof Heap h2) {
+            int addrCmp = compareAddresses(h1.getAllocAddress(), h2.getAllocAddress());
+            if (addrCmp != 0) {
+                return addrCmp;
+            }
+            int ctxCmp = compareContexts(h1.getContext(), h2.getContext());
+            if (ctxCmp != 0) {
+                return ctxCmp;
+            }
+            int validCmp = Boolean.compare(h1.isValid(), h2.isValid());
+            if (validCmp != 0) {
+                return validCmp;
+            }
+        } else if (r1 instanceof External e1 && r2 instanceof External e2) {
+            int symCmp = compareStrings(e1.getSymbolName(), e2.getSymbolName());
+            if (symCmp != 0) {
+                return symCmp;
+            }
+        }
+        return Long.compare(r1.getInstanceId(), r2.getInstanceId());
+    };
+
     protected RegionBase region;
 
     protected long begin;
-    
+
     protected int len;
 
-    private static Map<ALoc, ALoc> pool = new HashMap<>();
+    private static final Map<ALoc, ALoc> pool = new HashMap<>();
 
     /**
      * Constructor of ALoc
      * @param region Region
-     * @param begin begin >= 0
+     * @param begin byte offset
      * @param len len > 0, length of bytes
      */
     private ALoc(RegionBase region, long begin, int len) {
-        assert (len != 0);
-        this.region = region;
+        this.region = Objects.requireNonNull(region, "region");
+        if (len <= 0) {
+            throw new IllegalArgumentException("ALoc length must be > 0, got: " + len);
+        }
         this.begin = begin;
         this.len = len;
     }
@@ -112,8 +166,9 @@ public class ALoc implements Comparable<ALoc> {
 
     /**
      * @hidden
-     * @deprecated Ugly method, to be changed 
+     * @deprecated Ugly method, to be changed
      */
+    @Deprecated
     public static List<ALoc> getStackALocs(Varnode varnode, AbsEnv absEnv) {
         List<ALoc> res = new ArrayList<>();
         ALoc spALoc = ALoc.getSPALoc();
@@ -271,10 +326,13 @@ public class ALoc implements Comparable<ALoc> {
      * Check if this ALoc reprensents a readable global address or not
      */
     public boolean isGlobalReadable() {
-        if (!region.isGlobal()) {
+        if (!region.isGlobal() || GlobalState.flatAPI == null) {
             return false;
         }
         Address address = GlobalState.flatAPI.toAddr(begin);
+        if (address == null) {
+            return false;
+        }
         MemoryBlock memoryBlock = GlobalState.flatAPI.getMemoryBlock(address);
         if (memoryBlock == null) {
             return false;
@@ -286,10 +344,13 @@ public class ALoc implements Comparable<ALoc> {
      * Check if this ALoc reprensents a writable global address or not
      */
     public boolean isGlobalWritable() {
-        if (!region.isGlobal()) {
+        if (!region.isGlobal() || GlobalState.flatAPI == null) {
             return false;
         }
         Address address = GlobalState.flatAPI.toAddr(begin);
+        if (address == null) {
+            return false;
+        }
         MemoryBlock memoryBlock = GlobalState.flatAPI.getMemoryBlock(address);
         if (memoryBlock == null) {
             return false;
@@ -315,28 +376,26 @@ public class ALoc implements Comparable<ALoc> {
                 return 0;
             }
         }
-        if (this.region.hashCode() > rhs.region.hashCode()) {
-            return 1;
-        }
-        return -1;
+        return REGION_COMPARATOR.compare(this.region, rhs.region);
     }
 
     /**
      * @hidden
      */
+    @Override
     public int hashCode() {
-        return region.hashCode() + (int) begin;
+        return Objects.hash(region, begin, len);
     }
 
     /**
      * @hidden
      */
+    @Override
     public boolean equals(Object rhs) {
         if (this == rhs) {
             return true;
         }
-        if (rhs instanceof ALoc) {
-            ALoc other = (ALoc) rhs;
+        if (rhs instanceof ALoc other) {
             return this.region.equals(other.region) && this.begin == other.begin && this.len == other.len;
         }
         return false;
@@ -348,16 +407,98 @@ public class ALoc implements Comparable<ALoc> {
     @Override
     public String toString() {
         if (region.isReg()) {
-            Register register = GlobalState.currentProgram.getLanguage()
-                    .getRegister(GlobalState.flatAPI.getAddressFactory().getRegisterSpace(), begin, len);
-            if (register != null) {
-                return register.toString();
-            } else {
-                return "UNKNOWN_REG[" + Long.toHexString(begin) + "h," + Long.toHexString(begin + len) + "h]";
+            if (GlobalState.currentProgram != null && GlobalState.flatAPI != null) {
+                Register register = GlobalState.currentProgram.getLanguage()
+                        .getRegister(GlobalState.flatAPI.getAddressFactory().getRegisterSpace(), begin, len);
+                if (register != null) {
+                    return register.toString();
+                }
             }
+            return "UNKNOWN_REG[" + Long.toHexString(begin) + "h," + Long.toHexString(begin + len) + "h]";
         } else {
             return region.toString() + "[" + Long.toHexString(begin) + "h," + Long.toHexString(begin + len) + "h]";
         }
+    }
+
+    private static int compareFunctions(Function f1, Function f2) {
+        if (f1 == f2 || Objects.equals(f1, f2)) {
+            return 0;
+        }
+        if (f1 == null) {
+            return -1;
+        }
+        if (f2 == null) {
+            return 1;
+        }
+        int entryCmp = compareAddresses(f1.getEntryPoint(), f2.getEntryPoint());
+        if (entryCmp != 0) {
+            return entryCmp;
+        }
+        return compareStrings(f1.getName(), f2.getName());
+    }
+
+    private static int compareContexts(Context c1, Context c2) {
+        if (c1 == c2 || Objects.equals(c1, c2)) {
+            return 0;
+        }
+        if (c1 == null) {
+            return -1;
+        }
+        if (c2 == null) {
+            return 1;
+        }
+        int fnCmp = compareFunctions(c1.getFunction(), c2.getFunction());
+        if (fnCmp != 0) {
+            return fnCmp;
+        }
+        long[] cs1 = c1.getCallString();
+        long[] cs2 = c2.getCallString();
+        if (cs1 == null && cs2 == null) {
+            return 0;
+        }
+        if (cs1 == null) {
+            return -1;
+        }
+        if (cs2 == null) {
+            return 1;
+        }
+        return Arrays.compare(cs1, cs2);
+    }
+
+    private static int compareAddresses(Address a1, Address a2) {
+        if (a1 == a2 || Objects.equals(a1, a2)) {
+            return 0;
+        }
+        if (a1 == null) {
+            return -1;
+        }
+        if (a2 == null) {
+            return 1;
+        }
+        AddressSpace s1 = a1.getAddressSpace();
+        AddressSpace s2 = a2.getAddressSpace();
+        int spaceCmp = compareStrings(s1 != null ? s1.getName() : null, s2 != null ? s2.getName() : null);
+        if (spaceCmp != 0) {
+            return spaceCmp;
+        }
+        int offCmp = Long.compareUnsigned(a1.getOffset(), a2.getOffset());
+        if (offCmp != 0) {
+            return offCmp;
+        }
+        return compareStrings(a1.toString(), a2.toString());
+    }
+
+    private static int compareStrings(String s1, String s2) {
+        if (s1 == s2 || Objects.equals(s1, s2)) {
+            return 0;
+        }
+        if (s1 == null) {
+            return -1;
+        }
+        if (s2 == null) {
+            return 1;
+        }
+        return s1.compareTo(s2);
     }
 
 }

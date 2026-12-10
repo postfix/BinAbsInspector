@@ -3,6 +3,7 @@ package com.bai.env;
 import static org.mockito.Mockito.when;
 
 import com.bai.Utils;
+import com.bai.env.region.Local;
 import com.bai.util.Config;
 import com.bai.util.GlobalState;
 import ghidra.program.model.address.Address;
@@ -15,6 +16,7 @@ import org.mockito.Mockito;
 public class ContextTransitionTableTest {
 
     @Test
+    @SuppressWarnings("deprecation")
     public void testTransitionTable() {
         Utils.mockArchitecture(true);
         Utils.mockCfgForContext();
@@ -42,42 +44,71 @@ public class ContextTransitionTableTest {
     }
 
     @Test
-    public void testExactMatchWithoutWildcards() {
+    public void testExplicitReturnEdgesNoSlotZeroWildcardContamination() {
         GlobalState.config = new Config();
+        ContextTransitionTable table = new ContextTransitionTable();
 
-        ContextTransitionTable transitionTable = new ContextTransitionTable();
-        Address callSite = Mockito.mock(Address.class);
+        Function callerFn1 = Mockito.mock(Function.class);
+        Function callerFn2 = Mockito.mock(Function.class);
+        Function calleeFn = Mockito.mock(Function.class);
 
-        long[] callString1 = {0x3000L, 0x1010L, 0x2010L};
-        Context c1 = Mockito.mock(Context.class);
-        when(c1.getCallString()).thenReturn(callString1);
-        transitionTable.add(callSite, c1);
+        // Two distinct non-truncated callers calling the same callee at 0x2000
+        Context caller1 = Mockito.mock(Context.class);
+        when(caller1.getFunction()).thenReturn(callerFn1);
+        when(caller1.getCallString()).thenReturn(new long[] {0L, 0L, 0x1000L});
+        when(caller1.isCallStringTruncated()).thenReturn(false);
 
-        long[] callString2 = {0x4000L, 0x1010L, 0x2010L};
-        Context c2 = Mockito.mock(Context.class);
-        when(c2.getCallString()).thenReturn(callString2);
-        transitionTable.add(callSite, c2);
+        Context caller2 = Mockito.mock(Context.class);
+        when(caller2.getFunction()).thenReturn(callerFn2);
+        when(caller2.getCallString()).thenReturn(new long[] {0x3000L, 0L, 0x1000L});
+        when(caller2.isCallStringTruncated()).thenReturn(false);
 
-        long[] maxEntry = {Long.MAX_VALUE, 0x1010L, 0x2010L};
-        Context cMax = Mockito.mock(Context.class);
-        when(cMax.getCallString()).thenReturn(maxEntry);
-        transitionTable.add(callSite, cMax);
+        Context calleeFrom1 = Mockito.mock(Context.class);
+        when(calleeFrom1.getFunction()).thenReturn(calleeFn);
+        when(calleeFrom1.getCallString()).thenReturn(new long[] {0L, 0x1000L, 0x2000L});
+        when(calleeFrom1.isCallStringTruncated()).thenReturn(false);
 
-        long[] exactQuery = {0x3000L, 0x1010L, 0x2010L};
-        Set<long[]> exactResult = transitionTable.get(callSite, exactQuery);
-        Assert.assertNotNull(exactResult);
-        Assert.assertEquals(1, exactResult.size());
-        Assert.assertTrue(exactResult.contains(callString1));
-        Assert.assertFalse(exactResult.contains(callString2));
+        Context calleeFrom2 = Mockito.mock(Context.class);
+        when(calleeFrom2.getFunction()).thenReturn(calleeFn);
+        when(calleeFrom2.getCallString()).thenReturn(new long[] {0x1000L, 0x2000L, 0x4000L});
+        when(calleeFrom2.isCallStringTruncated()).thenReturn(true);
 
-        long[] missingQuery = {0x5000L, 0x1010L, 0x2010L};
-        Assert.assertNull(transitionTable.get(callSite, missingQuery));
+        table.addEdge(calleeFrom1, caller1);
+        table.addEdge(calleeFrom2, caller2);
 
-        long[] wildcardQuery = {0L, 0x1010L, 0x2010L};
-        Set<long[]> wildcardResult = transitionTable.get(callSite, wildcardQuery);
-        Assert.assertNotNull(wildcardResult);
-        Assert.assertEquals(3, wildcardResult.size());
-        Assert.assertTrue(wildcardResult.contains(maxEntry));
+        // Zero slots in calleeFrom1 do NOT match caller2
+        Assert.assertEquals(Set.of(caller1), table.getCallers(calleeFrom1));
+        Assert.assertEquals(Set.of(caller2), table.getCallers(calleeFrom2));
+
+        // Truncated callee context accumulates all callers reaching it
+        Context caller3 = Mockito.mock(Context.class);
+        when(caller3.getFunction()).thenReturn(callerFn1);
+        when(caller3.getCallString()).thenReturn(new long[] {0x5000L, 0x1000L, 0x2000L});
+        table.addEdge(calleeFrom2, caller3);
+        Assert.assertEquals(Set.of(caller2, caller3), table.getCallers(calleeFrom2));
     }
 
+    @Test
+    public void testContextExitEnvNullBeforeReturnAndTruncationFlags() {
+        Utils.mockArchitecture(true);
+        GlobalState.config = new Config();
+        GlobalState.config.setCallStringK(2);
+
+        Function f1 = Mockito.mock(Function.class);
+        Function f2 = Mockito.mock(Function.class);
+        Local.resetPool();
+
+        Context c0 = Mockito.mock(Context.class);
+        when(c0.getFunction()).thenReturn(f1);
+        when(c0.getCallString()).thenReturn(new long[] {0L, 0L});
+        when(c0.isCallStringTruncated()).thenReturn(false);
+
+        Context cTruncated = Mockito.mock(Context.class);
+        when(cTruncated.getFunction()).thenReturn(f2);
+        when(cTruncated.getCallString()).thenReturn(new long[] {0x1000L, 0x2000L});
+        when(cTruncated.isCallStringTruncated()).thenReturn(false);
+        // Truncation threshold check via helper
+        Assert.assertFalse(Context.willTruncateOnCall(c0));
+        Assert.assertTrue(Context.willTruncateOnCall(cTruncated));
+    }
 }

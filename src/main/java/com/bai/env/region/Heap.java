@@ -1,26 +1,44 @@
 package com.bai.env.region;
 
 import com.bai.env.Context;
+import ghidra.program.model.address.Address;
 import java.util.HashMap;
 import java.util.Map;
-
-import ghidra.program.model.address.Address;
+import java.util.Objects;
 import org.apache.commons.lang3.tuple.ImmutableTriple;
 
 /**
  * Heap region.
- * Allocation site sensitive with malloc context.
+ * Allocation site sensitive with malloc context; mutable lifetime/size is tracked per-AbsEnv in
+ * {@code HeapStateMap} while legacy size/validity accessors remain bridged for unmigrated callers.
  */
 public class Heap extends RegionBase {
+
+    /**
+     * Sentinel indicating unknown allocation byte extent.
+     */
+    public static final long UNKNOWN_SIZE = -1L;
+
+    /**
+     * Immutable allocation-site and context identity key decoupled from mutable lifetime/size.
+     */
+    public record HeapRegionId(Address siteAddress, Context context) {
+
+        public HeapRegionId {
+            Objects.requireNonNull(siteAddress, "siteAddress");
+        }
+    }
 
     private final Address allocAddress;
 
     private final Context context;
 
+    private final HeapRegionId regionId;
+
     private boolean valid;
 
     private Address freeSite = null;
-    
+
     private static final Map<ImmutableTriple<Address, Context, Boolean>, Heap> pool = new HashMap<>();
 
     /**
@@ -30,16 +48,24 @@ public class Heap extends RegionBase {
 
     private Heap(Address allocAddress, Context context, boolean valid) {
         super(TYPE_HEAP, DEFAULT_SIZE); // 100MB default
-        this.allocAddress = allocAddress;
+        this.allocAddress = Objects.requireNonNull(allocAddress, "allocAddress");
         this.context = context;
+        this.regionId = new HeapRegionId(this.allocAddress, this.context);
         this.valid = valid;
     }
 
-    private Heap(Address allocAddress, Context context, long size, boolean valid) {
-        super(TYPE_HEAP, size);
-        this.allocAddress = allocAddress;
-        this.context = context;
-        this.valid = valid;
+    /**
+     * Returns the immutable {@link HeapRegionId} decoupling site/context identity from lifetime and size.
+     */
+    public HeapRegionId getRegionId() {
+        return regionId;
+    }
+
+    /**
+     * Returns the allocation-site address for this heap region.
+     */
+    public Address getSiteAddress() {
+        return allocAddress;
     }
 
     /**
@@ -60,27 +86,34 @@ public class Heap extends RegionBase {
      * Getter for deallocation site for a freed Heap region
      */
     public Address getFreeSite() {
-        assert (!valid);
+        if (valid) {
+            throw new IllegalStateException("Cannot read freeSite of valid Heap region: " + this);
+        }
         return freeSite;
     }
 
     private void setFreeSite(Address addr) {
-        assert (addr != null && !valid);
+        Objects.requireNonNull(addr, "addr");
+        if (valid) {
+            throw new IllegalStateException("Cannot set freeSite on valid Heap region: " + this);
+        }
         freeSite = addr;
     }
 
     /**
-     * Getter for the validity of this Heap region
+     * Getter for the legacy validity of this Heap region.
+     * Prefer {@code HeapStateMap} in {@code AbsEnv} for path-sensitive lifetime state.
      */
     public boolean isValid() {
         return valid;
     }
 
     /**
-     * Convert this Heap region into a corresponding freed Heap region with a deallocation address provided
+     * Convert this Heap region into a corresponding freed Heap region with a deallocation address provided.
+     * Legacy bridge method retained for unmigrated function models; new code tracks freed state in {@code HeapStateMap}.
      */
     public Heap toInvalid(Address addr) {
-        if (valid == true) {
+        if (valid) {
             Heap invalidHeap = getHeap(allocAddress, context, 0, false);
             invalidHeap.setFreeSite(addr);
             return invalidHeap;
@@ -89,7 +122,7 @@ public class Heap extends RegionBase {
     }
 
     /**
-     * hidden
+     * @hidden
      */
     @Override
     public boolean equals(Object other) {
@@ -97,39 +130,42 @@ public class Heap extends RegionBase {
             return true;
         }
 
-        if (other instanceof Heap) {
-            Heap heap = (Heap) other;
-            if (this.allocAddress.equals(heap.allocAddress) && this.context == heap.context
-                    && this.valid == heap.valid) {
-                return true;
-            }
+        if (other instanceof Heap heap) {
+            return Objects.equals(this.allocAddress, heap.allocAddress)
+                    && Objects.equals(this.context, heap.context)
+                    && this.valid == heap.valid;
         }
 
         return false;
     }
 
     /**
-     * hidden
+     * @hidden
      */
     @Override
     public int hashCode() {
-        int res = allocAddress.hashCode() * 31 + context.hashCode();
-        res += valid ? 1 : 0;
-        return res;
+        return Objects.hash(allocAddress, context, valid);
     }
 
     /**
-     * hidden
+     * @hidden
      */
     public static void resetPool() {
         pool.clear();
     }
 
     /**
+     * Returns the canonical {@link Heap} region for the given allocation site and context.
+     */
+    public static Heap getHeap(Address allocSite, Context context) {
+        return getHeap(allocSite, context, true);
+    }
+
+    /**
      * Factory method to create a Heap region
      * @param allocSite Allocation site for this Heap region
      * @param context Heap context for this Heap region
-     * @param valid Flag to indicate if this Heap region is allocated or freed 
+     * @param valid Flag to indicate if this Heap region is allocated or freed
      * @return Created Heap region
      */
     public static Heap getHeap(Address allocSite, Context context, boolean valid) {
@@ -148,7 +184,7 @@ public class Heap extends RegionBase {
      * @param allocSite Allocation site for this Heap region
      * @param context Heap context for this Heap region
      * @param size Length for this Heap region
-     * @param valid Flag to indicate if this Heap region is allocated or freed 
+     * @param valid Flag to indicate if this Heap region is allocated or freed
      * @return Created Heap region
      */
     public static Heap getHeap(Address allocSite, Context context, long size, boolean valid) {

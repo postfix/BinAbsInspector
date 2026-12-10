@@ -2,6 +2,8 @@ package com.bai.env;
 
 import static org.mockito.Mockito.when;
 
+import com.bai.contract.Identities;
+import com.bai.env.TaintMap.OriginKind;
 import com.bai.env.region.Global;
 import com.bai.env.region.Heap;
 import com.bai.env.region.Local;
@@ -1055,6 +1057,143 @@ public class KSetTest {
         expect = new KSet(64).insert(new AbsVal(0x1122334455667788L));
         Assert.assertEquals(expect, k1.subPiece(k2, 64));
 
+    }
+
+    @Test
+    public void testBotAndTopEqualsHashCodeContract() {
+        KSet bot32 = KSet.getBot(32);
+        KSet bot64 = KSet.getBot(64);
+        KSet bot32Tainted = new KSet(32, TaintMap.getTaints(0));
+
+        Assert.assertNotEquals(bot32, bot64);
+        Assert.assertNotEquals(bot32, bot32Tainted);
+        Assert.assertEquals(bot32, new KSet(32));
+        Assert.assertEquals(bot32.hashCode(), new KSet(32).hashCode());
+
+        KSet top0 = KSet.getTop();
+        KSet top32 = new KSet(null, 32);
+        Assert.assertEquals(top0, top32);
+        Assert.assertEquals(top0.hashCode(), top32.hashCode());
+    }
+
+    @Test
+    public void testSLessZeroVsNegativeSub64Bits() {
+        KSet zero32 = new KSet(32).insert(new AbsVal(0));
+        KSet minusOne32 = new KSet(32).insert(new AbsVal(0xFFFFFFFFL));
+        Assert.assertTrue(zero32.int_sless(minusOne32).isFalse());
+
+        KSet zero16 = new KSet(16).insert(new AbsVal(0));
+        KSet minusOne16 = new KSet(16).insert(new AbsVal(0xFFFFL));
+        Assert.assertTrue(zero16.int_sless(minusOne16).isFalse());
+
+        KSet zero8 = new KSet(8).insert(new AbsVal(0));
+        KSet minusOne8 = new KSet(8).insert(new AbsVal(0xFFL));
+        Assert.assertTrue(zero8.int_sless(minusOne8).isFalse());
+    }
+
+    @Test
+    public void testSRShiftSignExtensionSub64Bits() {
+        KSet min32 = new KSet(32).insert(new AbsVal(0x80000000L));
+        KSet shift1 = new KSet(32).insert(new AbsVal(1));
+        Assert.assertEquals(
+                new KSet(32).insert(new AbsVal(0xC0000000L)),
+                min32.srshift(shift1));
+
+        KSet min16 = new KSet(16).insert(new AbsVal(0x8000L));
+        KSet shift4 = new KSet(16).insert(new AbsVal(4));
+        Assert.assertEquals(
+                new KSet(16).insert(new AbsVal(0xF800L)),
+                min16.srshift(shift4));
+    }
+
+    @Test
+    public void testSBorrowIntMinMinusZero() {
+        KSet min32 = new KSet(32).insert(new AbsVal(0x80000000L));
+        KSet zero32 = new KSet(32).insert(new AbsVal(0L));
+        Assert.assertTrue(min32.int_sborrow(zero32).isFalse());
+
+        KSet min8 = new KSet(8).insert(new AbsVal(0x80L));
+        KSet zero8 = new KSet(8).insert(new AbsVal(0L));
+        Assert.assertTrue(min8.int_sborrow(zero8).isFalse());
+    }
+
+    @Test
+    public void testSubPieceByteCountRegionAndShiftOver64() {
+        KSet val64 = new KSet(64).insert(new AbsVal(0x1122334455667788L));
+        KSet shift8Bytes = new KSet(32).insert(new AbsVal(8));
+        Assert.assertEquals(
+                new KSet(32).insert(new AbsVal(0L)),
+                val64.subPiece(shift8Bytes, 32));
+
+        KSet nonGlobalCount = new KSet(32).insert(new AbsVal(Local.getLocal(mockFunction), 0L));
+        Assert.assertTrue(val64.subPiece(nonGlobalCount, 32).isBot());
+    }
+
+    @Test
+    public void testCountBitsMasksInputAndUsesInputBits() {
+        KSet val8 = new KSet(8).insert(new AbsVal(0x1FFL));
+        Assert.assertEquals(
+                new KSet(32).insert(new AbsVal(8L)),
+                val8.count_bits(32));
+
+        BigInteger big = BigInteger.ONE.shiftLeft(127).or(BigInteger.ONE.shiftLeft(64)).or(BigInteger.ONE);
+        KSet val128 = new KSet(128).insert(new AbsVal(big));
+        Assert.assertEquals(
+                new KSet(8).insert(new AbsVal(3L)),
+                val128.count_bits(8));
+    }
+
+    @Test
+    public void testUninitializedLatticeAndProvenanceBeyond64() {
+        TaintMap.reset();
+        KSet uninit = KSet.getUninitialized(32);
+        Assert.assertTrue(uninit.isUninitialized());
+        Assert.assertTrue(uninit.mayBeUninitialized());
+        Assert.assertFalse(uninit.isBot());
+        Assert.assertFalse(uninit.isNormal());
+        Assert.assertFalse(uninit.isTop());
+
+        KSet finite = new KSet(32).insert(new AbsVal(42L));
+        KSet joined = uninit.join(finite);
+        Assert.assertNotNull(joined);
+        Assert.assertTrue(joined.isTop());
+        Assert.assertTrue(joined.mayBeUninitialized());
+
+        KSet cleanTop = KSet.getTop();
+        Assert.assertFalse(cleanTop.mayBeUninitialized());
+        KSet topJoinedUninit = cleanTop.join(uninit);
+        Assert.assertNotNull(topJoinedUninit);
+        Assert.assertTrue(topJoinedUninit.isTop());
+        Assert.assertTrue(topJoinedUninit.mayBeUninitialized());
+
+        // Strict > K widening preserves exact K cardinality and idempotence
+        GlobalState.config.setK(2);
+        KSet atK = new KSet(32).insert(new AbsVal(1)).insert(new AbsVal(2));
+        Assert.assertFalse(atK.isTop());
+        Assert.assertEquals(atK, atK.insert(new AbsVal(1)));
+        Assert.assertNull(atK.join(atK));
+        Assert.assertTrue(atK.insert(new AbsVal(3)).isTop());
+        GlobalState.config.setK(50);
+
+        // Provenance > 64 origins across piece/subPiece/concat
+        int highOrigin = 0;
+        for (int i = 0; i < 80; i++) {
+            highOrigin = TaintMap.registerOrigin(
+                    OriginKind.INPUT_MODEL,
+                    new Identities.NativeOpId("ram", "0x" + Integer.toHexString(0x3000 + i * 4), 0),
+                    null,
+                    "read");
+        }
+        Assert.assertTrue(highOrigin >= 64);
+        KSet p1 = new KSet(16).insert(new AbsVal(0x1122)).withProvenance(ProvenanceSet.of(highOrigin));
+        KSet p2 = new KSet(16).insert(new AbsVal(0x3344));
+        KSet pieced = p1.piece(p2);
+        Assert.assertEquals(ProvenanceSet.Membership.PRESENT, pieced.getProvenance().contains(highOrigin));
+        KSet sub = pieced.subPiece(new KSet(32).insert(new AbsVal(0)), 16);
+        Assert.assertEquals(ProvenanceSet.Membership.PRESENT, sub.getProvenance().contains(highOrigin));
+        Utils.mockArchitecture(true);
+        KSet concatted = p2.concat(p1);
+        Assert.assertEquals(ProvenanceSet.Membership.PRESENT, concatted.getProvenance().contains(highOrigin));
     }
 
 }

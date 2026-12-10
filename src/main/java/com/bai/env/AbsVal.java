@@ -4,6 +4,7 @@ import com.bai.env.region.Global;
 import com.bai.env.region.RegionBase;
 import com.bai.util.GlobalState;
 import java.math.BigInteger;
+import java.util.Objects;
 
 /** Abstract Value */
 public class AbsVal {
@@ -24,12 +25,34 @@ public class AbsVal {
     }
 
     /**
+     * Creates an abstract value for a region and {@code long} value/offset.
+     */
+    public static AbsVal of(RegionBase region, long value) {
+        return new AbsVal(region, value);
+    }
+
+    /**
+     * Creates a global constant abstract value from a {@code long}.
+     */
+    public static AbsVal of(long value) {
+        return new AbsVal(value);
+    }
+
+    /**
+     * Creates an abstract value for a region and unsigned {@link BigInteger}.
+     */
+    public static AbsVal of(RegionBase region, BigInteger bigVal) {
+        return new AbsVal(region, bigVal);
+    }
+
+    /**
      * @hidden
      * @deprecated Redundant method, to be removed
      * Get a pointer AbsVal which points to the beginning of region.
      * @param region Accepts only Global, Local, Heap region
      * @return AbsVal
      */
+    @Deprecated
     public static AbsVal getPtr(RegionBase region) {
         return AbsVal.getPtr(region, region.getBase());
     }
@@ -42,8 +65,12 @@ public class AbsVal {
      * @param offset offset to the beginning off region.
      * @return AbsVal
      */
+    @Deprecated
     public static AbsVal getPtr(RegionBase region, long offset) {
-        assert region.isGlobal() || region.isHeap() || region.isLocal();
+        Objects.requireNonNull(region, "region");
+        if (!region.isGlobal() && !region.isHeap() && !region.isLocal()) {
+            throw new IllegalArgumentException("Pointer region must be Global, Heap, or Local, got: " + region);
+        }
         return new AbsVal(region, offset);
     }
 
@@ -65,7 +92,7 @@ public class AbsVal {
      * Create an abstract value with a region and a long as inner value
      */
     public AbsVal(RegionBase region, long value) {
-        this.region = region;
+        this.region = Objects.requireNonNull(region, "region");
         this.value = value;
     }
 
@@ -73,12 +100,13 @@ public class AbsVal {
      * Create an abstract value with a region and a BigInteger as inner value
      */
     public AbsVal(RegionBase region, BigInteger bigVal) {
-        assert (bigVal.signum() >= 0);
-        this.region = region;
+        this.region = Objects.requireNonNull(region, "region");
+        if (bigVal == null || bigVal.signum() < 0) {
+            throw new IllegalArgumentException("bigVal must be non-null and non-negative, got: " + bigVal);
+        }
         if (isReducible(bigVal)) {
             this.value = reduce(bigVal);
         } else {
-            assert (bigVal.bitLength() > 64);
             this.bigVal = bigVal;
         }
     }
@@ -112,9 +140,12 @@ public class AbsVal {
     }
 
     /**
+     * Returns {@code true} if this value represents numeric zero (constant {@code 0} in Global region or 0 value).
+     *
      * @hidden
      * @deprecated Method with ambiguous semantics, to be changed
      */
+    @Deprecated
     public boolean isZero() {
         if (bigVal != null) {
             return bigVal.signum() == 0;
@@ -123,8 +154,20 @@ public class AbsVal {
         }
     }
 
+    /**
+     * Returns {@code true} if this abstract value is the concrete constant {@code 0} in the {@link Global} region.
+     */
+    public boolean isGlobalZero() {
+        return region.isGlobal() && bigVal == null && value == 0L;
+    }
+
     protected boolean isNegative(int bits) {
-        assert region.isGlobal() : "Can only apply on global AbsVal";
+        if (!region.isGlobal()) {
+            throw new IllegalStateException("Can only apply isNegative on global AbsVal, got: " + this);
+        }
+        if (bits < 1) {
+            throw new IllegalArgumentException("bits must be >= 1, got: " + bits);
+        }
         if (bits <= 64) {
             return ((value >>> (bits - 1)) & 1) == 1;
         } else {
@@ -141,7 +184,9 @@ public class AbsVal {
     }
 
     protected static long reduce(BigInteger bigValue) {
-        assert (isReducible(bigValue));
+        if (!isReducible(bigValue)) {
+            throw new IllegalArgumentException("BigInteger exceeds 64 bits: bitLength=" + bigValue.bitLength());
+        }
         return bigValue.longValue();
     }
 
@@ -171,11 +216,12 @@ public class AbsVal {
     /**
      * @hidden
      */
+    @Override
     public int hashCode() {
         if (this.bigVal != null) {
-            return region.hashCode() + bigVal.intValue();
+            return Objects.hash(region, bigVal);
         }
-        return region.hashCode() + (int) value;
+        return Objects.hash(region, value);
     }
 
     /**
@@ -239,7 +285,9 @@ public class AbsVal {
      * @hidden
      */
     public static long bytesTolong(byte[] bytes) {
-        assert bytes.length <= 8;
+        if (bytes == null || bytes.length > 8) {
+            throw new IllegalArgumentException("bytes length must be <= 8");
+        }
         int len = bytes.length;
 
         long res = 0;
@@ -259,7 +307,9 @@ public class AbsVal {
      * @hidden
      */
     public static BigInteger bytesToBigInteger(byte[] bytes) {
-        assert bytes.length > 8;
+        if (bytes == null || bytes.length <= 8) {
+            throw new IllegalArgumentException("bytes length must be > 8");
+        }
         BigInteger res = null;
         if (GlobalState.arch.isLittleEndian()) {
             byte[] tmp = new byte[bytes.length];
@@ -285,7 +335,9 @@ public class AbsVal {
      * @hidden
      */
     public static long signExtendToLong(long value, int bits) {
-        assert (bits <= 64);
+        if (bits < 1 || bits > 64) {
+            throw new IllegalArgumentException("bits must be in [1, 64], got: " + bits);
+        }
 
         if (bits < 64) {
             long sMask = 1L << (bits - 1);

@@ -26,6 +26,14 @@ public class Global extends RegionBase {
      * @hidden
      */
     @Override
+    public void setSize(long size) {
+        throw new UnsupportedOperationException("Cannot resize singleton Global region");
+    }
+
+    /**
+     * @hidden
+     */
+    @Override
     public boolean equals(Object obj) {
         return obj == this;
     }
