@@ -1,0 +1,61 @@
+plugins {
+    id 'java-library'
+    id 'jacoco'
+}
+
+repositories {
+    mavenCentral()
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+dependencies {
+    api 'com.fasterxml.jackson.core:jackson-databind:2.22.1'
+    api 'com.fasterxml.jackson.core:jackson-core:2.22.1'
+    api 'com.fasterxml.jackson.core:jackson-annotations:2.22'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.networknt:json-schema-validator:2.0.8'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll(['-Xlint:unchecked', '-Xlint:deprecation'])
+}
+
+def configureContractTestTask = { Test t, boolean assertionsEnabled ->
+    t.useJUnit()
+    t.enableAssertions = assertionsEnabled
+    t.testLogging {
+        events "passed", "skipped", "failed"
+        showExceptions = true
+        exceptionFormat = "full"
+        showCauses = true
+        showStackTraces = true
+        showStandardStreams = false
+    }
+}
+
+tasks.named('test', Test) { Test t ->
+    configureContractTestTask(t, true)
+    finalizedBy tasks.named('jacocoTestReport')
+}
+
+tasks.register('testAssertionsOff', Test) { Test t ->
+    group = 'verification'
+    description = 'Runs :contract unit tests with Java assertions disabled (-da).'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    configureContractTestTask(t, false)
+}
+
+tasks.named('jacocoTestReport', JacocoReport) {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}

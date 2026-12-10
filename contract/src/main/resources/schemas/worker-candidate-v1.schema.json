@@ -1,0 +1,720 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://binabsinspector.local/schemas/worker-candidate-v1.schema.json",
+  "title": "BinAbsInspector WorkerCandidate v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "ghidra_revision",
+    "import_snapshot_id",
+    "execution",
+    "scope",
+    "native",
+    "dependencies",
+    "slices",
+    "checkers",
+    "diagnostics"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "ghidra_revision": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "null" }
+      ]
+    },
+    "import_snapshot_id": {
+      "oneOf": [
+        { "$ref": "#/$defs/Sha256" },
+        { "type": "null" }
+      ]
+    },
+    "execution": { "$ref": "#/$defs/WorkerExecution" },
+    "scope": {
+      "oneOf": [
+        { "$ref": "#/$defs/ScopeSection" },
+        { "type": "null" }
+      ]
+    },
+    "native": {
+      "oneOf": [
+        { "$ref": "#/$defs/NativeSection" },
+        { "type": "null" }
+      ]
+    },
+    "dependencies": {
+      "oneOf": [
+        { "$ref": "#/$defs/DependenciesSection" },
+        { "type": "null" }
+      ]
+    },
+    "slices": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SliceResultEntry" }
+    },
+    "checkers": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/CheckerResultEntry" }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Diagnostic" }
+    }
+  },
+  "$defs": {
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "HexOffset": {
+      "type": "string",
+      "pattern": "^0x(0|[1-9a-f][0-9a-f]*)$"
+    },
+    "WorkerExecution": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "reason_code"],
+          "properties": {
+            "outcome": { "const": "SUCCESS" },
+            "reason_code": {
+              "type": "string",
+              "enum": ["COMPLETED", "INCOMPLETE_ASSESSMENT", "NOT_ASSESSED"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "reason_code"],
+          "properties": {
+            "outcome": { "const": "FAILED" },
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "INVALID_INPUT",
+                "PROFILE_MISMATCH",
+                "INVALID_ENTRY",
+                "REPORT_LIMIT_EXCEEDED",
+                "INTERNAL_ERROR"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "OverallAssessment": {
+      "type": "string",
+      "enum": ["COMPLETE", "INCOMPLETE", "NOT_ASSESSED"]
+    },
+    "ComponentAssessment": {
+      "type": "string",
+      "enum": ["COMPLETE", "INCOMPLETE", "NOT_EVALUATED", "ERROR"]
+    },
+    "NativeOpId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "space", "instr_offset_hex", "op_ordinal"],
+      "properties": {
+        "kind": { "const": "NATIVE_OP" },
+        "space": { "type": "string", "minLength": 1 },
+        "instr_offset_hex": { "$ref": "#/$defs/HexOffset" },
+        "op_ordinal": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "NativeInstrId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "space", "instr_offset_hex"],
+      "properties": {
+        "kind": { "const": "NATIVE_INSTR" },
+        "space": { "type": "string", "minLength": 1 },
+        "instr_offset_hex": { "$ref": "#/$defs/HexOffset" }
+      }
+    },
+    "FunctionId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "space", "entry_offset_hex"],
+      "properties": {
+        "kind": { "const": "FUNCTION" },
+        "space": { "type": "string", "minLength": 1 },
+        "entry_offset_hex": { "$ref": "#/$defs/HexOffset" }
+      }
+    },
+    "ContextId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "call_string_hex"],
+      "properties": {
+        "function_id": { "$ref": "#/$defs/FunctionId" },
+        "call_string_hex": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HexOffset" }
+        }
+      }
+    },
+    "HighPcodeOpId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "function_id",
+        "seq_target_hex",
+        "seq_time",
+        "seq_uniq",
+        "correspondence",
+        "mapped_native_op_ids"
+      ],
+      "properties": {
+        "kind": { "const": "DECOMPILER_OP" },
+        "function_id": { "$ref": "#/$defs/FunctionId" },
+        "seq_target_hex": { "$ref": "#/$defs/HexOffset" },
+        "seq_time": { "type": "integer", "minimum": 0 },
+        "seq_uniq": { "type": "integer", "minimum": 0 },
+        "correspondence": {
+          "type": "string",
+          "enum": ["VERIFIED_EXACT", "MULTI_TARGET", "UNMAPPED"]
+        },
+        "mapped_native_op_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/NativeOpId" }
+        }
+      }
+    },
+    "HighVarnodeId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "function_id",
+        "space",
+        "offset_hex",
+        "size",
+        "def_op_id",
+        "unique_id"
+      ],
+      "properties": {
+        "kind": { "const": "DECOMPILER_VARNODE" },
+        "function_id": { "$ref": "#/$defs/FunctionId" },
+        "space": { "type": "string", "minLength": 1 },
+        "offset_hex": { "$ref": "#/$defs/HexOffset" },
+        "size": { "type": "integer", "minimum": 1 },
+        "def_op_id": {
+          "oneOf": [
+            { "$ref": "#/$defs/HighPcodeOpId" },
+            { "type": "null" }
+          ]
+        },
+        "unique_id": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LocationId": {
+      "oneOf": [
+        { "$ref": "#/$defs/NativeOpId" },
+        { "$ref": "#/$defs/NativeInstrId" },
+        { "$ref": "#/$defs/FunctionId" },
+        { "$ref": "#/$defs/HighPcodeOpId" },
+        { "$ref": "#/$defs/HighVarnodeId" }
+      ]
+    },
+    "SliceMemberId": {
+      "oneOf": [
+        { "$ref": "#/$defs/NativeOpId" },
+        { "$ref": "#/$defs/HighPcodeOpId" },
+        { "$ref": "#/$defs/HighVarnodeId" }
+      ]
+    },
+    "SliceSeedSelector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "space", "instr_offset_hex", "op_ordinal"],
+          "properties": {
+            "kind": { "const": "NATIVE_OP_SEED" },
+            "space": { "type": "string", "minLength": 1 },
+            "instr_offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "op_ordinal": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "seq_target_hex", "seq_time", "seq_uniq"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_OP_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "seq_target_hex": { "$ref": "#/$defs/HexOffset" },
+            "seq_time": { "type": "integer", "minimum": 0 },
+            "seq_uniq": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "space", "offset_hex", "size", "unique_id"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_VARNODE_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "space": { "type": "string", "minLength": 1 },
+            "offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "size": { "type": "integer", "minimum": 1 },
+            "unique_id": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "SliceSeedOrMember": {
+      "oneOf": [
+        { "$ref": "#/$defs/NativeOpId" },
+        { "$ref": "#/$defs/HighPcodeOpId" },
+        { "$ref": "#/$defs/HighVarnodeId" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "space", "instr_offset_hex", "op_ordinal"],
+          "properties": {
+            "kind": { "const": "NATIVE_OP_SEED" },
+            "space": { "type": "string", "minLength": 1 },
+            "instr_offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "op_ordinal": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "seq_target_hex", "seq_time", "seq_uniq"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_OP_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "seq_target_hex": { "$ref": "#/$defs/HexOffset" },
+            "seq_time": { "type": "integer", "minimum": 0 },
+            "seq_uniq": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "space", "offset_hex", "size", "unique_id"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_VARNODE_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "space": { "type": "string", "minLength": 1 },
+            "offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "size": { "type": "integer", "minimum": 1 },
+            "unique_id": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "ScopeId": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "const": "RUN" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id"],
+          "properties": {
+            "kind": { "const": "FUNCTION" },
+            "function_id": { "$ref": "#/$defs/FunctionId" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "context_id"],
+          "properties": {
+            "kind": { "const": "CONTEXT" },
+            "context_id": { "$ref": "#/$defs/ContextId" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_LOCAL" },
+            "function_id": { "$ref": "#/$defs/FunctionId" }
+          }
+        }
+      ]
+    },
+    "EntryPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "offset"],
+      "properties": {
+        "space": { "const": "ram" },
+        "offset": { "$ref": "#/$defs/HexOffset" }
+      }
+    },
+    "ResolvedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "address_hex"],
+      "properties": {
+        "function_id": { "$ref": "#/$defs/FunctionId" },
+        "address_hex": { "$ref": "#/$defs/HexOffset" },
+        "file_offset": {
+          "oneOf": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "EntryAssumptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_mode",
+        "entry_registers",
+        "caller_memory",
+        "writable_globals",
+        "stack_pointer"
+      ],
+      "properties": {
+        "entry_mode": { "type": "string", "enum": ["GENERIC", "C_MAIN"] },
+        "entry_registers": { "type": "string", "enum": ["TOP", "C_MAIN_ARGS"] },
+        "caller_memory": { "const": "TOP" },
+        "writable_globals": { "type": "string", "enum": ["TOP", "IMAGE_BYTES"] },
+        "stack_pointer": { "const": "LOCAL_BASE" }
+      }
+    },
+    "ScopeSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested_entry",
+        "resolved_entry",
+        "profile_id",
+        "entry_assumptions",
+        "selected_checker_ids"
+      ],
+      "properties": {
+        "requested_entry": { "$ref": "#/$defs/EntryPoint" },
+        "resolved_entry": {
+          "oneOf": [
+            { "$ref": "#/$defs/ResolvedEntry" },
+            { "type": "null" }
+          ]
+        },
+        "profile_id": { "type": "string", "minLength": 1 },
+        "entry_assumptions": { "$ref": "#/$defs/EntryAssumptions" },
+        "selected_checker_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "NativeObligation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "diagnostic_ids"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["SCOPE", "SEMANTICS", "DOMAIN", "CONVERGENCE", "MODELS", "SOLVER", "PROVENANCE"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["SATISFIED", "UNSATISFIED", "NOT_EVALUATED"]
+        },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        }
+      }
+    },
+    "NativeSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessment",
+        "obligations",
+        "encountered_unique_opcodes",
+        "supported_evaluated_opcodes",
+        "encountered_unique_op_count",
+        "supported_evaluated_op_count",
+        "unresolved_control_flow_count"
+      ],
+      "properties": {
+        "assessment": { "$ref": "#/$defs/OverallAssessment" },
+        "obligations": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": { "$ref": "#/$defs/NativeObligation" }
+        },
+        "encountered_unique_opcodes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "supported_evaluated_opcodes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "encountered_unique_op_count": { "type": "integer", "minimum": 0 },
+        "supported_evaluated_op_count": { "type": "integer", "minimum": 0 },
+        "unresolved_control_flow_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CapabilityStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "qualified", "required", "scope_summary", "assessment", "diagnostic_ids"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["S01", "S02", "S03", "S04", "S05", "S06"]
+        },
+        "qualified": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "scope_summary": { "type": "string" },
+        "assessment": { "$ref": "#/$defs/ComponentAssessment" },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        }
+      }
+    },
+    "DependenciesSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assessment", "capabilities"],
+      "properties": {
+        "assessment": { "$ref": "#/$defs/OverallAssessment" },
+        "capabilities": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/CapabilityStatus" }
+        }
+      }
+    },
+    "SliceEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_index",
+        "to_index",
+        "kind",
+        "origin",
+        "scope_id",
+        "qualification",
+        "diagnostic_ids"
+      ],
+      "properties": {
+        "from_index": { "type": "integer", "minimum": 0 },
+        "to_index": { "type": "integer", "minimum": 0 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "DATA_REG",
+            "DATA_UNIQUE",
+            "DATA_MEMORY_KNOWN",
+            "DATA_MEMORY_MAY",
+            "DATA_CALL_ARG",
+            "DATA_CALL_RETURN",
+            "CONTROL_CFG",
+            "DECOMPILER_SSA"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "NATIVE_CONTEXT_SENSITIVE",
+            "NATIVE_CONTEXT_MERGED",
+            "DECOMPILER_HIGH_PCODE"
+          ]
+        },
+        "scope_id": { "$ref": "#/$defs/ScopeId" },
+        "qualification": {
+          "type": "string",
+          "enum": [
+            "QUALIFIED",
+            "INCOMPLETE_ALIAS",
+            "INCOMPLETE_CONTROL",
+            "INCOMPLETE_CALL",
+            "INCOMPLETE_CONTEXT_MERGED",
+            "UNMAPPED_DECOMPILER"
+          ]
+        },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        }
+      }
+    },
+    "SliceResultEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "seed",
+        "direction",
+        "relations",
+        "scope",
+        "assessment",
+        "members",
+        "edges",
+        "diagnostic_ids"
+      ],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1 },
+        "seed": { "$ref": "#/$defs/SliceSeedOrMember" },
+        "direction": { "type": "string", "enum": ["FORWARD", "BACKWARD"] },
+        "relations": { "type": "string", "enum": ["DATA", "CONTROL", "BOTH"] },
+        "scope": { "$ref": "#/$defs/ScopeId" },
+        "assessment": { "$ref": "#/$defs/ComponentAssessment" },
+        "members": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SliceMemberId" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SliceEdge" }
+        },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        }
+      }
+    },
+    "Observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "evidence_kind",
+        "location_id",
+        "canonical_evidence_key",
+        "message",
+        "diagnostic_ids"
+      ],
+      "properties": {
+        "observation_id": { "type": "string", "pattern": "^OBS-[0-9a-f]{16}$" },
+        "evidence_kind": { "type": "string", "enum": ["OBSERVATION", "INDETERMINATE"] },
+        "cwe": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        },
+        "location_id": { "$ref": "#/$defs/LocationId" },
+        "context_id": {
+          "oneOf": [
+            { "$ref": "#/$defs/ContextId" },
+            { "type": "null" }
+          ]
+        },
+        "canonical_evidence_key": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        }
+      }
+    },
+    "CheckerResultEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checker_id",
+        "version",
+        "assessment",
+        "diagnostic_ids",
+        "observations"
+      ],
+      "properties": {
+        "checker_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "assessment": { "$ref": "#/$defs/ComponentAssessment" },
+        "scope_note": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "diagnostic_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" }
+        },
+        "observations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Observation" }
+        }
+      }
+    },
+    "Diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["diagnostic_id", "code", "severity", "message"],
+      "properties": {
+        "diagnostic_id": { "type": "string", "pattern": "^DIAG-[0-9a-f]{12}$" },
+        "code": {
+          "type": "string",
+          "enum": [
+            "UNSUPPORTED_PCODE_OP",
+            "UNRESOLVED_INDIRECT_BRANCH",
+            "UNRESOLVED_INDIRECT_CALL",
+            "UNCERTAIN_MEMORY_ALIAS",
+            "UNKNOWN_SUBOBJECT_EXTENT",
+            "UNINITIALIZED_READ",
+            "UNQUALIFIED_CALLING_CONVENTION",
+            "UNMODELED_EXTERNAL_CALL",
+            "SOLVER_NON_DECISIVE",
+            "SOLVER_DISABLED",
+            "PROVENANCE_BOUND_EXCEEDED",
+            "CONVERGENCE_BUDGET_EXCEEDED",
+            "CONVERGENCE_WIDENED",
+            "DEPENDENCY_BUDGET_EXCEEDED",
+            "DECOMPILER_TIMEOUT",
+            "DECOMPILER_PROCESS_CRASHED",
+            "DECOMPILER_OOM_CONTAINED",
+            "NON_TERMINATING_LOOP",
+            "SEED_OUT_OF_SCOPE",
+            "UNBOUNDED_CALL_ARGS",
+            "CONTEXT_MERGED_TRAVERSAL",
+            "VOID_SEED_FORWARD_UNSUPPORTED",
+            "CHECKER_PREREQUISITE_UNMET",
+            "CHECKER_EXCEPTION",
+            "INVALID_ENTRY_TARGET",
+            "PROFILE_BINARY_MISMATCH",
+            "CONTAINMENT_CHECK_FAILED",
+            "CONFIG_VALIDATION_FAILED",
+            "INPUT_VALIDATION_FAILED",
+            "UNSUPPORTED_PROFILE",
+            "EXECUTION_ABORTED",
+            "RESOURCE_LIMIT_EXCEEDED",
+            "WORKER_EXECUTION_FAILED"
+          ]
+        },
+        "severity": { "type": "string", "enum": ["ERROR", "WARNING", "INFO"] },
+        "message": { "type": "string", "minLength": 1 },
+        "scope_id": {
+          "oneOf": [
+            { "$ref": "#/$defs/ScopeId" },
+            { "type": "null" }
+          ]
+        },
+        "location_id": {
+          "oneOf": [
+            { "$ref": "#/$defs/LocationId" },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

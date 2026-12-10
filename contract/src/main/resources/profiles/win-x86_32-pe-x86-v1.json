@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_32-pe-x86-v1",
+  "host_os": "linux",
+  "host_arch": "x86_64",
+  "target_format": "PE32",
+  "ghidra_loader": "Portable Executable (PE)",
+  "ghidra_language": "x86:LE:32:default",
+  "ghidra_cspec": "windows",
+  "pointer_bytes": 4,
+  "analyzers_enabled": [
+    "Call-Fixup Installer",
+    "Call Convention ID",
+    "Create Address Tables",
+    "Data Reference",
+    "Disassemble Entry Points",
+    "Function Start Search",
+    "MinGW Relocations",
+    "Non-Returning Functions - Discovered",
+    "Non-Returning Functions - Known",
+    "Reference",
+    "Scalar Operand References",
+    "Shared Return Calls",
+    "Stack",
+    "Subroutine References",
+    "WindowsResourceReference",
+    "x86 Constant Reference Analyzer",
+    "X86 Function Callee Purge"
+  ],
+  "analyzers_disabled": [
+    "ASCII Strings",
+    "Decompiler Parameter ID",
+    "Decompiler Switch Analysis",
+    "Demangler GNU",
+    "Demangler Microsoft",
+    "Aggressive Instruction Finder",
+    "Embedded Media",
+    "PDB Universal",
+    "PDB MSDIA",
+    "DWARF",
+    "Apply Data Archives",
+    "Function ID",
+    "External Entry References",
+    "Source Language Support",
+    "Variadic Function Signature Override",
+    "Condense Filler Bytes",
+    "WindowsPE x86 Propagate External Parameters",
+    "Function Start Pre Search",
+    "Function Start Search After Code",
+    "Function Start Search After Data"
+  ],
+  "defaults": {
+    "analysis": {
+      "k": 50,
+      "call_string_k": 3,
+      "max_origins": 1024,
+      "max_worklist_steps": 100000,
+      "enable_z3": true
+    },
+    "limits": {
+      "artifact_bytes": 33554432,
+      "wall_time_ms": 300000,
+      "solver_query_ms": 1000,
+      "solver_total_ms": 75000,
+      "dependency_work_budget": 250000,
+      "worker_memory_bytes": 2147483648,
+      "worker_tasks": 128,
+      "workspace_bytes": 1073741824,
+      "report_bytes": 16777216,
+      "termination_grace_ms": 5000
+    }
+  },
+  "ceilings": {
+    "analysis": {
+      "k": 256,
+      "call_string_k": 8,
+      "max_origins": 65536,
+      "max_worklist_steps": 2000000,
+      "enable_z3": true
+    },
+    "limits": {
+      "artifact_bytes": 134217728,
+      "wall_time_ms": 3600000,
+      "solver_query_ms": 30000,
+      "solver_total_ms": 900000,
+      "dependency_work_budget": 5000000,
+      "worker_memory_bytes": 8589934592,
+      "worker_tasks": 512,
+      "workspace_bytes": 4294967296,
+      "report_bytes": 67108864,
+      "termination_grace_ms": 30000
+    }
+  },
+  "registered_checker_ids": [
+    "memory_corruption",
+    "integer_overflow_underflow",
+    "cwe190_alloc_pattern",
+    "cwe134",
+    "cwe467",
+    "cwe676",
+    "cwe78",
+    "cwe367",
+    "cwe426",
+    "cwe732",
+    "benign_arithmetic_property"
+  ]
+}

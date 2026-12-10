@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://binabsinspector.local/schemas/analysis-config-v1.schema.json",
+  "title": "BinAbsInspector AnalysisConfig v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "profile_id",
+    "entry",
+    "checker_ids"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "profile_id": { "type": "string", "minLength": 1 },
+    "entry": { "$ref": "#/$defs/EntryPoint" },
+    "entry_mode": { "type": "string", "enum": ["GENERIC", "C_MAIN"] },
+    "checker_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "slice_requests": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SliceRequest" }
+    },
+    "analysis": { "$ref": "#/$defs/AnalysisSettings" },
+    "limits": { "$ref": "#/$defs/LimitsSettings" }
+  },
+  "$defs": {
+    "HexOffset": {
+      "type": "string",
+      "pattern": "^0x(0|[1-9a-f][0-9a-f]*)$"
+    },
+    "EntryPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "offset"],
+      "properties": {
+        "space": { "const": "ram" },
+        "offset": { "$ref": "#/$defs/HexOffset" }
+      }
+    },
+    "FunctionId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "space", "entry_offset_hex"],
+      "properties": {
+        "kind": { "const": "FUNCTION" },
+        "space": { "type": "string", "minLength": 1 },
+        "entry_offset_hex": { "$ref": "#/$defs/HexOffset" }
+      }
+    },
+    "ContextId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["function_id", "call_string_hex"],
+      "properties": {
+        "function_id": { "$ref": "#/$defs/FunctionId" },
+        "call_string_hex": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HexOffset" }
+        }
+      }
+    },
+    "SliceScope": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id"],
+          "properties": {
+            "kind": { "const": "FUNCTION" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "context_id": { "type": "null" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "context_id"],
+          "properties": {
+            "kind": { "const": "CONTEXT" },
+            "function_id": { "type": "null" },
+            "context_id": { "$ref": "#/$defs/ContextId" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_LOCAL" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "context_id": { "type": "null" }
+          }
+        }
+      ]
+    },
+    "SliceSeedSelector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "space", "instr_offset_hex", "op_ordinal"],
+          "properties": {
+            "kind": { "const": "NATIVE_OP_SEED" },
+            "space": { "type": "string", "minLength": 1 },
+            "instr_offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "op_ordinal": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "seq_target_hex", "seq_time", "seq_uniq"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_OP_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "seq_target_hex": { "$ref": "#/$defs/HexOffset" },
+            "seq_time": { "type": "integer", "minimum": 0 },
+            "seq_uniq": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "function_id", "space", "offset_hex", "size", "unique_id"],
+          "properties": {
+            "kind": { "const": "DECOMPILER_VARNODE_SEED" },
+            "function_id": { "$ref": "#/$defs/FunctionId" },
+            "space": { "type": "string", "minLength": 1 },
+            "offset_hex": { "$ref": "#/$defs/HexOffset" },
+            "size": { "type": "integer", "minimum": 1 },
+            "unique_id": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "SliceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "seed", "direction", "relations", "scope"],
+      "properties": {
+        "request_id": { "type": "string", "minLength": 1 },
+        "seed": { "$ref": "#/$defs/SliceSeedSelector" },
+        "direction": { "type": "string", "enum": ["FORWARD", "BACKWARD"] },
+        "relations": { "type": "string", "enum": ["DATA", "CONTROL", "BOTH"] },
+        "scope": { "$ref": "#/$defs/SliceScope" },
+        "work_budget": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "AnalysisSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "k": { "type": "integer", "minimum": 1 },
+        "call_string_k": { "type": "integer", "minimum": 1 },
+        "max_origins": { "type": "integer", "minimum": 65 },
+        "max_worklist_steps": { "type": "integer", "minimum": 1000 },
+        "enable_z3": { "type": "boolean" }
+      }
+    },
+    "LimitsSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "artifact_bytes": { "type": "integer", "minimum": 1 },
+        "wall_time_ms": { "type": "integer", "minimum": 5000 },
+        "solver_query_ms": { "type": "integer", "minimum": 100 },
+        "solver_total_ms": { "type": "integer", "minimum": 100 },
+        "dependency_work_budget": { "type": "integer", "minimum": 1000 },
+        "worker_memory_bytes": { "type": "integer", "minimum": 1610612736 },
+        "worker_tasks": { "type": "integer", "minimum": 64 },
+        "workspace_bytes": { "type": "integer", "minimum": 4 },
+        "report_bytes": { "type": "integer", "minimum": 65536 },
+        "termination_grace_ms": { "type": "integer", "minimum": 500 }
+      }
+    }
+  }
+}

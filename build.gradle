@@ -102,8 +102,8 @@ if (ghidraInstallDir) {
 			implementation files('lib/com.microsoft.z3.jar')
 		}
 
+		implementation project(':contract')
 		implementation 'com.google.errorprone:error_prone_annotations:2.53.0'
-		implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.1'
 		implementation('org.apache.logging.log4j:log4j-layout-template-json:2.26.1') {
 			exclude group: 'org.apache.logging.log4j', module: 'log4j-api'
 			exclude group: 'org.apache.logging.log4j', module: 'log4j-core'

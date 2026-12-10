@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://binabsinspector.local/schemas/profile-manifest-v1.schema.json",
+  "title": "BinAbsInspector ProfileManifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "profile_id",
+    "host_os",
+    "host_arch",
+    "target_format",
+    "ghidra_loader",
+    "ghidra_language",
+    "ghidra_cspec",
+    "pointer_bytes",
+    "analyzers_enabled",
+    "analyzers_disabled",
+    "defaults",
+    "ceilings",
+    "registered_checker_ids"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "profile_id": { "type": "string", "minLength": 1 },
+    "host_os": { "type": "string", "minLength": 1 },
+    "host_arch": { "type": "string", "minLength": 1 },
+    "target_format": { "type": "string", "minLength": 1 },
+    "ghidra_loader": { "type": "string", "minLength": 1 },
+    "ghidra_language": { "type": "string", "minLength": 1 },
+    "ghidra_cspec": { "type": "string", "minLength": 1 },
+    "pointer_bytes": { "type": "integer", "enum": [4, 8] },
+    "analyzers_enabled": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "analyzers_disabled": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "defaults": { "$ref": "#/$defs/BudgetBundle" },
+    "ceilings": { "$ref": "#/$defs/BudgetBundle" },
+    "registered_checker_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "BudgetBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analysis", "limits"],
+      "properties": {
+        "analysis": { "$ref": "#/$defs/AnalysisBudget" },
+        "limits": { "$ref": "#/$defs/LimitsBudget" }
+      }
+    },
+    "AnalysisBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "k",
+        "call_string_k",
+        "max_origins",
+        "max_worklist_steps",
+        "enable_z3"
+      ],
+      "properties": {
+        "k": { "type": "integer", "minimum": 1 },
+        "call_string_k": { "type": "integer", "minimum": 1 },
+        "max_origins": { "type": "integer", "minimum": 65 },
+        "max_worklist_steps": { "type": "integer", "minimum": 1000 },
+        "enable_z3": { "type": "boolean" }
+      }
+    },
+    "LimitsBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_bytes",
+        "wall_time_ms",
+        "solver_query_ms",
+        "solver_total_ms",
+        "dependency_work_budget",
+        "worker_memory_bytes",
+        "worker_tasks",
+        "workspace_bytes",
+        "report_bytes",
+        "termination_grace_ms"
+      ],
+      "properties": {
+        "artifact_bytes": { "type": "integer", "minimum": 1 },
+        "wall_time_ms": { "type": "integer", "minimum": 5000 },
+        "solver_query_ms": { "type": "integer", "minimum": 100 },
+        "solver_total_ms": { "type": "integer", "minimum": 100 },
+        "dependency_work_budget": { "type": "integer", "minimum": 1000 },
+        "worker_memory_bytes": { "type": "integer", "minimum": 1610612736 },
+        "worker_tasks": { "type": "integer", "minimum": 64 },
+        "workspace_bytes": { "type": "integer", "minimum": 4 },
+        "report_bytes": { "type": "integer", "minimum": 65536 },
+        "termination_grace_ms": { "type": "integer", "minimum": 500 }
+      }
+    }
+  }
+}
