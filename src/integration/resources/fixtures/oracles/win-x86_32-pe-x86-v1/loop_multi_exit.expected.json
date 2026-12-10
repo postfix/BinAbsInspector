@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_32-pe-x86-v1",
+  "fixture_class": "loop_multi_exit",
+  "binary": "loop_multi_exit.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x4015f7",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "backward_loop_carried_acc_data",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "bounded_loop_early_exit",
+        "instr_offset_hex": "0x4015d9",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "bounded_loop_early_exit"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x4015b6",
+        "0x4015bd",
+        "0x4015d4",
+        "0x4015d9",
+        "0x4015dc"
+      ],
+      "must_exclude_instrs": [
+        "0x4015ec"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "forward_early_break_control_multi_exit",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "bounded_loop_early_exit",
+        "instr_offset_hex": "0x4015cc",
+        "opcode": "CBRANCH"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "bounded_loop_early_exit"
+      },
+      "direction": "FORWARD",
+      "relations": "CONTROL",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x4015cc",
+        "0x4015d4",
+        "0x4015d9",
+        "0x4015dc",
+        "0x4015e4"
+      ],
+      "must_exclude_instrs": [
+        "0x4015b6",
+        "0x4015e9"
+      ],
+      "must_include_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_exclude_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    }
+  ]
+}

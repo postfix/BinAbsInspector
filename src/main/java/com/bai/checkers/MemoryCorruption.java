@@ -1,7 +1,14 @@
 package com.bai.checkers;
 
+import com.bai.contract.Identities.ContextId;
+import com.bai.contract.Identities.FunctionId;
+import com.bai.contract.Identities.LocationId;
+import com.bai.contract.Identities.ScopeId;
+import com.bai.contract.StatusEnums.CapabilityId;
 import com.bai.contract.StatusEnums.DiagnosticCode;
+import com.bai.contract.StatusEnums.DiagnosticSeverity;
 import com.bai.contract.StatusEnums.EvidenceKind;
+import com.bai.contract.StatusEnums.NativeObligationId;
 import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.AbsVal;
@@ -21,8 +28,10 @@ import com.bai.env.region.Heap;
 import com.bai.env.region.Local;
 import com.bai.solver.FinalizedOpFact;
 import com.bai.solver.FinalizedOpFact.FactKind;
+import com.bai.solver.ResolvedCallSiteIndex;
 import com.bai.util.CWEReport;
 import com.bai.util.GhidraAbiAdapter;
+import com.bai.util.GhidraAbiAdapter.CallStage;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import com.bai.util.Utils;
@@ -32,17 +41,20 @@ import ghidra.program.model.listing.Function;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Post-convergence and legacy detector for memory corruption weaknesses:
  * CWE-119, CWE-125, CWE-415, CWE-416, CWE-476, and CWE-787.
  */
-public class MemoryCorruption {
+public class MemoryCorruption extends CheckerBase {
 
+    public static final String CHECKER_ID = "memory_corruption";
     public static final int TYPE_READ = 0;
     public static final int TYPE_WRITE = 1;
     public static final int TYPE_ARGS = 2;
@@ -63,6 +75,115 @@ public class MemoryCorruption {
                     + "(FIXED_SCALAR_SLOT passes within frame bounds); intra-frame sub-object extents "
                     + "(INDEXED_OR_MULTI_LOCAL, MODELED_BUFFER_API) are UNKNOWN_OBJECT_EXTENT "
                     + "and reported as INDETERMINATE with UNKNOWN_SUBOBJECT_EXTENT.";
+
+    private static final CheckerDescriptor DESCRIPTOR = new CheckerDescriptor(
+            CHECKER_ID,
+            VERSION,
+            "Memory corruption detector for CWE-119, CWE-125, CWE-415, CWE-416, CWE-476, and CWE-787.",
+            CheckerDescriptor.ALL_PROFILES,
+            Set.<CapabilityId>of(),
+            EnumSet.of(
+                    NativeObligationId.SCOPE,
+                    NativeObligationId.SEMANTICS,
+                    NativeObligationId.DOMAIN,
+                    NativeObligationId.CONVERGENCE,
+                    NativeObligationId.MODELS),
+            false,
+            SCOPE_NOTE);
+
+    public MemoryCorruption() {
+        super("MemoryCorruption", VERSION);
+        this.description = DESCRIPTOR.description();
+    }
+
+    @Override
+    public CheckerDescriptor descriptor() {
+        return DESCRIPTOR;
+    }
+
+    @Override
+    public boolean usesOpFactStream() {
+        return true;
+    }
+
+    @Override
+    public void onOpFact(FinalizedOpFact fact, CheckerContext ctx) {
+        if (fact == null || ctx == null) {
+            return;
+        }
+        GhidraAbiAdapter abiAdapter = (ctx.nativeFacts() != null
+                && ctx.nativeFacts().readOnlyRunContext() != null)
+                ? ctx.nativeFacts().readOnlyRunContext().abiAdapter()
+                : CheckerBase.resolveAbiAdapter();
+        EvaluationSummary summary = evaluateOpFact(fact, abiAdapter);
+        for (MemoryFinding finding : summary.findings()) {
+            LocationId loc = fact.opId() != null
+                    ? fact.opId()
+                    : (finding.address() != null
+                    ? toNativeOpId(finding.address(), fact.opIndex())
+                    : new FunctionId("ram", "0x0"));
+            ContextId ctxId = ResolvedCallSiteIndex.toContextId(
+                    finding.context() != null ? finding.context() : fact.context());
+            ScopeId scope = ctxId != null
+                    ? ScopeId.context(ctxId)
+                    : (fact.scopeId() != null ? fact.scopeId() : ScopeId.run());
+            List<String> diagIds = List.of();
+            if (finding.diagnosticCode() != null) {
+                var diag = ctx.emitDiagnostic(
+                        finding.diagnosticCode(),
+                        DiagnosticSeverity.WARNING,
+                        finding.details(),
+                        scope,
+                        loc);
+                diagIds = List.of(diag.diagnosticId());
+            }
+            String formattedCwe = formatCweTag(finding.cwe());
+            String regionTag = finding.extent() != null && finding.extent().getRegion() != null
+                    ? finding.extent().getRegion().getClass().getSimpleName()
+                    : "PTR";
+            String targetKey = formattedCwe
+                    + (finding.diagnosticCode() != null ? ":" + finding.diagnosticCode().name() : "")
+                    + ":" + regionTag;
+            ctx.emitObservation(ctx.buildObservation(
+                    finding.evidenceKind(),
+                    formattedCwe,
+                    null,
+                    loc,
+                    ctxId,
+                    targetKey,
+                    finding.details(),
+                    diagIds));
+        }
+    }
+
+    @Override
+    public CheckerExecutionResult evaluate(CheckerContext ctx) {
+        Objects.requireNonNull(ctx, "ctx");
+        if (!ctx.opFactsStreamed() && ctx.nativeFacts() != null) {
+            CheckerRunner.streamReplayAllContexts(ctx.nativeFacts(), fact -> onOpFact(fact, ctx));
+        }
+        return ctx.toResult(DESCRIPTOR);
+    }
+
+    @Override
+    public boolean check() {
+        int before = Logging.getCWEReports().size();
+        CheckerManager.runLegacyPostConvergenceCheckers();
+        return Logging.getCWEReports().size() > before;
+    }
+
+    private static String formatCweTag(String cwe) {
+        if (cwe == null || cwe.isBlank()) {
+            return null;
+        }
+        if (cwe.startsWith("CWE-")) {
+            return cwe;
+        }
+        if (cwe.startsWith("CWE") && cwe.length() > 3) {
+            return "CWE-" + cwe.substring(3);
+        }
+        return cwe;
+    }
 
     /**
      * Immutable finding produced by post-convergence memory corruption evaluation.
@@ -105,7 +226,7 @@ public class MemoryCorruption {
         if (type != TYPE_ARGS || callee == null) {
             return false;
         }
-        String name = normalizeSymbolName(callee.getName(false));
+        String name = normalizeMemorySymbolName(callee.getName(false));
         return isFreeSymbolName(name);
     }
 
@@ -113,11 +234,11 @@ public class MemoryCorruption {
         if (symbolName == null || symbolName.isBlank()) {
             return false;
         }
-        String norm = normalizeSymbolName(symbolName);
+        String norm = normalizeMemorySymbolName(symbolName);
         return FreeFunction.getStaticSymbols().contains(norm) || "HeapFree".equals(norm);
     }
 
-    private static String normalizeSymbolName(String rawName) {
+    private static String normalizeMemorySymbolName(String rawName) {
         if (rawName == null) {
             return null;
         }
@@ -176,6 +297,14 @@ public class MemoryCorruption {
      * @return evaluation summary with definite/indeterminate findings and {@code scopeNote}.
      */
     public static EvaluationSummary evaluateOpFact(FinalizedOpFact fact) {
+        return evaluateOpFact(fact, null);
+    }
+
+    /**
+     * Evaluates a finalized operation or call-boundary fact using an explicit read-only
+     * {@link GhidraAbiAdapter}.
+     */
+    public static EvaluationSummary evaluateOpFact(FinalizedOpFact fact, GhidraAbiAdapter explicitAbi) {
         List<MemoryFinding> findings = new ArrayList<>();
         if (fact == null) {
             return new EvaluationSummary(List.of(), false, SCOPE_NOTE);
@@ -191,7 +320,7 @@ public class MemoryCorruption {
         if (fact.kind() == FactKind.CALL_BOUNDARY
                 || fact.opcode() == PcodeOp.CALL
                 || fact.opcode() == PcodeOp.CALLIND) {
-            evaluateCallBoundaryFact(fact, address, context, preEnv, findings);
+            evaluateCallBoundaryFact(fact, address, context, preEnv, explicitAbi, findings);
         } else if (fact.opcode() == PcodeOp.LOAD) {
             KSet ptrKSet = resolveFactPointerKSet(fact, preEnv, 1);
             int width = resolveFactAccessWidth(fact, true);
@@ -240,21 +369,22 @@ public class MemoryCorruption {
             Address address,
             Context context,
             AbsEnv preEnv,
+            GhidraAbiAdapter explicitAbi,
             List<MemoryFinding> findings) {
         Function callee = fact.resolvedCallee();
         String symbolName = fact.resolvedCalleeSymbol();
         if (symbolName == null && callee != null) {
             symbolName = callee.getName(false);
         }
-        String normName = normalizeSymbolName(symbolName);
+        String normName = normalizeMemorySymbolName(symbolName);
         if (callee != null && preEnv != null) {
-            GhidraAbiAdapter abiAdapter = CheckerBase.resolveAbiAdapter();
-            GhidraAbiAdapter.CallStage callStage = fact.tailCall()
-                    ? GhidraAbiAdapter.CallStage.PRE_CALL
-                    : GhidraAbiAdapter.CallStage.AT_CALL_OP;
+            GhidraAbiAdapter abiAdapter = explicitAbi != null ? explicitAbi : CheckerBase.resolveAbiAdapter();
+            CallStage stage = fact.tailCall()
+                    ? CallStage.PRE_CALL
+                    : CallStage.AT_CALL_OP;
             if (isFreeSymbolName(normName)) {
                 int freeArgIdx = "HeapFree".equals(normName) ? 2 : 0;
-                KSet argKSet = resolveCallArgKSet(callee, null, freeArgIdx, preEnv, abiAdapter, callStage);
+                KSet argKSet = resolveCallArgKSet(callee, null, freeArgIdx, preEnv, abiAdapter, stage);
                 findings.addAll(evaluatePointerAccess(
                         argKSet, 1, preEnv, address, context, callee, TYPE_ARGS, freeArgIdx, null));
                 return;
@@ -267,7 +397,7 @@ public class MemoryCorruption {
                 paramCount = signature.getArguments().length;
             }
             for (int i = 0; i < paramCount; i++) {
-                KSet pKSet = resolveCallArgKSet(callee, signature, i, preEnv, abiAdapter, callStage);
+                KSet pKSet = resolveCallArgKSet(callee, signature, i, preEnv, abiAdapter, stage);
                 if (pKSet == null || pKSet.isBot()) {
                     continue;
                 }
@@ -293,11 +423,11 @@ public class MemoryCorruption {
             int argIndex,
             AbsEnv env,
             GhidraAbiAdapter abiAdapter,
-            GhidraAbiAdapter.CallStage callStage) {
+            CallStage stage) {
         if (signature != null) {
             return ExternalFunctionBase.getVarArgsParamKSet(callee, signature, argIndex, env);
         }
-        return CheckerBase.getParamKSet(callee, argIndex, env, abiAdapter, true, callStage);
+        return CheckerBase.getParamKSet(callee, argIndex, env, abiAdapter, true, stage);
     }
 
     private static KSet resolveFactPointerKSet(FinalizedOpFact fact, AbsEnv env, int inputIdx) {
@@ -1019,7 +1149,7 @@ public class MemoryCorruption {
         String functionName = calleeFunc.getName(false);
         GhidraAbiAdapter abiAdapter = CheckerBase.resolveAbiAdapter();
         if (isFreeSymbolName(functionName)) {
-            int freeArgIdx = "HeapFree".equals(normalizeSymbolName(functionName)) ? 2 : 0;
+            int freeArgIdx = "HeapFree".equals(normalizeMemorySymbolName(functionName)) ? 2 : 0;
             KSet pKSet = CheckerBase.getParamKSet(calleeFunc, freeArgIdx, inOutEnv, abiAdapter, true);
             if (!checkFree(pKSet, inOutEnv, address, context)) {
                 return false;
@@ -1036,8 +1166,7 @@ public class MemoryCorruption {
         }
 
         for (int i = 0; i < paramCount; i++) {
-            KSet pKset = resolveCallArgKSet(
-                    calleeFunc, signature, i, inOutEnv, abiAdapter, GhidraAbiAdapter.CallStage.PRE_CALL);
+            KSet pKset = resolveCallArgKSet(calleeFunc, signature, i, inOutEnv, abiAdapter, CallStage.PRE_CALL);
             if (!pKset.isNormal()) {
                 continue;
             }

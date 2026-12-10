@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "profile_id": "linux-x86_64-elf-sysv-v1",
+  "fixture_class": "conditional_ctrl",
+  "binary": "conditional_ctrl.elf",
+  "entry_function": "main",
+  "entry_offset_hex": "0x40115a",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "backward_both_includes_branch_control",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "conditional_select",
+        "instr_offset_hex": "0x40113c",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "conditional_select"
+      },
+      "direction": "BACKWARD",
+      "relations": "BOTH",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x40113a",
+        "0x40113c"
+      ],
+      "must_exclude_instrs": [
+        "0x401121"
+      ],
+      "must_include_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "forward_control_only_governs_both_arms",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "conditional_select",
+        "instr_offset_hex": "0x40113a",
+        "opcode": "CBRANCH"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "conditional_select"
+      },
+      "direction": "FORWARD",
+      "relations": "CONTROL",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x40113a",
+        "0x40113c",
+        "0x401145"
+      ],
+      "must_exclude_instrs": [
+        "0x401121",
+        "0x40114c"
+      ],
+      "must_include_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_exclude_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "backward_data_only_excludes_control_branch",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "conditional_select",
+        "instr_offset_hex": "0x40113c",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "conditional_select"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x40113c"
+      ],
+      "must_exclude_instrs": [
+        "0x40113a",
+        "0x401121"
+      ],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    }
+  ]
+}

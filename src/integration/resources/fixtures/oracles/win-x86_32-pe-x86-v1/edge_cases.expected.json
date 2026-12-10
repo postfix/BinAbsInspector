@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_32-pe-x86-v1",
+  "fixture_class": "edge_cases",
+  "binary": "arith_independent.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x4015cd",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "invalid_address_seed_not_evaluated",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0xdeadbeef",
+        "op_ordinal": 0
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "NOT_EVALUATED",
+      "expected_member_count": 0,
+      "must_include_instrs": [],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "SEED_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "case_id": "invalid_ordinal_seed_not_evaluated",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x4015f3",
+        "op_ordinal": 99
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "NOT_EVALUATED",
+      "expected_member_count": 0,
+      "must_include_instrs": [],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "SEED_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "case_id": "out_of_scope_function_seed_not_evaluated",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x4015f3",
+        "opcode": "INT_ADD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "compute_dependent"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "NOT_EVALUATED",
+      "expected_member_count": 0,
+      "must_include_instrs": [],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "SEED_OUT_OF_SCOPE"
+      ]
+    },
+    {
+      "case_id": "unmapped_decompiler_op_preserves_namespace",
+      "seed": {
+        "kind": "DECOMPILER_UNMAPPED_OP",
+        "function": "main"
+      },
+      "scope": {
+        "kind": "DECOMPILER_LOCAL",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "assert_no_native_members": true,
+      "assert_unmapped_seed": true,
+      "must_include_instrs": [],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [
+        "DECOMPILER_SSA"
+      ],
+      "must_exclude_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN",
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "DECOMPILER_HIGH_PCODE"
+      ],
+      "must_exclude_origins": [
+        "NATIVE_CONTEXT_SENSITIVE",
+        "NATIVE_CONTEXT_MERGED"
+      ],
+      "expected_qualifications": [
+        "UNMAPPED_DECOMPILER"
+      ],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "void_decompiler_forward_not_evaluated",
+      "seed": {
+        "kind": "DECOMPILER_VOID_OP",
+        "function": "main"
+      },
+      "scope": {
+        "kind": "DECOMPILER_LOCAL",
+        "function": "main"
+      },
+      "direction": "FORWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "NOT_EVALUATED",
+      "expected_member_count": 0,
+      "must_include_instrs": [],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "VOID_SEED_FORWARD_UNSUPPORTED"
+      ]
+    },
+    {
+      "case_id": "budget_exhaustion_incomplete",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x4015fd",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 1,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x4015fd"
+      ],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [],
+      "must_exclude_edge_kinds": [],
+      "must_include_origins": [],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "DEPENDENCY_BUDGET_EXCEEDED"
+      ]
+    }
+  ]
+}

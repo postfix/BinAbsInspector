@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_32-pe-x86-v1",
+  "fixture_class": "reassign_merge",
+  "binary": "reassign_merge.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x4015f0",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "backward_merge_paths_excludes_killed_prior",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "merge_paths",
+        "instr_offset_hex": "0x4015dc",
+        "opcode": "INT_ADD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "merge_paths"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x4015c9",
+        "0x4015d2",
+        "0x4015d9",
+        "0x4015dc"
+      ],
+      "must_exclude_instrs": [
+        "0x4015b6",
+        "0x4015c0"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "backward_main_result_excludes_killed_prior",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x401631",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x40161f",
+        "0x401625",
+        "0x40162d",
+        "0x401631"
+      ],
+      "must_exclude_instrs": [
+        "0x4015fe",
+        "0x40160a"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    }
+  ]
+}

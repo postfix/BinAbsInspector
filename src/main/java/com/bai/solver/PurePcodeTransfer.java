@@ -1543,6 +1543,15 @@ public final class PurePcodeTransfer {
             }
             Function fn = getFunctionAt(targetAddr);
             fn = GhidraAbiAdapter.unwrapThunk(fn);
+            ExternalResolution iatStub = resolveIatJumpStub(fn);
+            if (iatStub != null) {
+                boolean modeled = FunctionModelManager.getExternalFunction(iatStub.symbolName()) != null
+                        || (iatStub.externalFunction() != null
+                        && FunctionModelManager.getExternalFunction(iatStub.externalFunction()) != null);
+                resolved.add(new ResolvedCallTarget(
+                        iatStub.externalFunction(), null, iatStub.symbolName(), false, tailCall, modeled));
+                return resolved;
+            }
             String mappedSym = FunctionModelManager.getMappedSymbol(targetAddr);
             if (fn != null && (fn.isExternal()
                     || FunctionModelManager.isFunctionAddressMapped(targetAddr)
@@ -1984,6 +1993,54 @@ public final class PurePcodeTransfer {
                 String norm = normalizeExternalSymbol(symName);
                 Function extFn = findExternalFunctionBySymbol(norm);
                 return new ExternalResolution(norm, extFn, External.getExternal(norm));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves a single-instruction unconditional indirect IAT jump stub (e.g., MinGW PE32
+     * {@code jmp dword ptr [IAT]} that Ghidra did not mark as a thunk) directly to its external
+     * target without creating a callee stack frame that would hide caller stack arguments.
+     */
+    public ExternalResolution resolveIatJumpStub(Function fn) {
+        if (fn == null || fn.isExternal() || fn.isThunk() || fn.getEntryPoint() == null) {
+            return null;
+        }
+        Program program = runCtx.program() != null ? runCtx.program() : GlobalState.currentProgram;
+        if (program == null) {
+            return null;
+        }
+        Instruction instr = program.getListing().getInstructionAt(fn.getEntryPoint());
+        if (instr == null || instr.getFlowType() == null
+                || !instr.getFlowType().isJump()
+                || !instr.getFlowType().isComputed()
+                || instr.getFlowType().isConditional()) {
+            return null;
+        }
+        Reference[] refs = instr.getReferencesFrom();
+        if (refs != null) {
+            for (Reference ref : refs) {
+                if (ref != null && ref.getToAddress() != null && ref.getToAddress().isMemoryAddress()) {
+                    ExternalResolution res = resolveExternalIatTarget(ref.getToAddress().getOffset());
+                    if (res != null) {
+                        return res;
+                    }
+                }
+            }
+        }
+        PcodeOp[] ops = instr.getPcode();
+        if (ops != null) {
+            for (PcodeOp op : ops) {
+                if (op != null && op.getOpcode() == PcodeOp.LOAD && op.getNumInputs() >= 2) {
+                    Varnode ptrVn = op.getInput(1);
+                    if (ptrVn != null && ptrVn.isConstant()) {
+                        ExternalResolution res = resolveExternalIatTarget(ptrVn.getOffset());
+                        if (res != null) {
+                            return res;
+                        }
+                    }
+                }
             }
         }
         return null;

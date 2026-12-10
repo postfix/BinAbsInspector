@@ -1,23 +1,38 @@
 package com.bai.checkers;
 
+import com.bai.contract.Identities.NativeOpId;
+import com.bai.dep.SliceService.SliceRequest;
 import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.AbsVal;
 import com.bai.env.Context;
 import com.bai.env.KSet;
+import com.bai.solver.FinalizedOpFact;
+import com.bai.solver.FrozenNativeFacts;
+import com.bai.solver.ReadOnlyRunContext;
+import com.bai.solver.ResolvedCallSiteIndex.ResolvedCallTarget;
 import com.bai.util.CWEReport;
 import com.bai.util.GhidraAbiAdapter;
+import com.bai.util.GhidraAbiAdapter.CallStage;
 import com.bai.util.GlobalState;
+import ghidra.program.flatapi.FlatProgramAPI;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Parameter;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.listing.VariableStorage;
 import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * Base class for offline CWE checkers providing read-only parameter storage resolution.
+ * Base class for compiled BinAbsInspector checkers providing unified strict evaluation hooks
+ * ({@link #descriptor()}, {@link #collectSliceRequests}, {@link #onOpFact}, {@link #evaluate})
+ * alongside legacy {@link #check()} compatibility and read-only parameter storage resolution (§8).
  */
 public abstract class CheckerBase {
 
@@ -28,6 +43,192 @@ public abstract class CheckerBase {
     public CheckerBase(String cwe, String version) {
         this.cwe = cwe;
         this.version = version;
+    }
+
+    /**
+     * Returns the immutable {@link CheckerDescriptor} for this checker.
+     */
+    public CheckerDescriptor descriptor() {
+        String id = cwe != null && !cwe.isBlank()
+                ? cwe.toLowerCase(Locale.ROOT)
+                : getClass().getSimpleName().toLowerCase(Locale.ROOT);
+        String ver = version != null && !version.isBlank() ? version : "0.1";
+        String desc = description != null ? description : "";
+        return new CheckerDescriptor(
+                id,
+                ver,
+                desc,
+                CheckerDescriptor.ALL_PROFILES,
+                Set.of(),
+                false,
+                null);
+    }
+
+    /**
+     * Optional streaming {@code DEPENDENCIES} Step 1 hook invoked per {@link FinalizedOpFact}
+     * when this checker is selected, eligible, and {@code descriptor().usesSlices()} is {@code true}.
+     */
+    public List<SliceRequest> collectSliceRequests(FinalizedOpFact fact, ReadOnlyRunContext runContext) {
+        return List.of();
+    }
+
+    /**
+     * Optional context-level {@code DEPENDENCIES} Step 1 hook invoked for slice-using checkers.
+     */
+    public List<SliceRequest> collectSliceRequests(CheckerContext ctx) {
+        return List.of();
+    }
+
+    /**
+     * Returns {@code true} when {@link CheckerRunner} should deliver {@link FinalizedOpFact}s
+     * during {@code CHECKING}'s single O(1)-memory streaming {@code PurePcodeTransfer} pass.
+     */
+    public boolean usesOpFactStream() {
+        return false;
+    }
+
+    /**
+     * Optional streaming {@code CHECKING} hook invoked during {@code PurePcodeTransfer} replay
+     * when {@link #usesOpFactStream()} returns {@code true}.
+     */
+    public void onOpFact(FinalizedOpFact fact, CheckerContext ctx) {
+    }
+
+    /**
+     * Uniform read-only post-convergence evaluation entry point (§8).
+     */
+    public CheckerExecutionResult evaluate(CheckerContext ctx) {
+        Objects.requireNonNull(ctx, "ctx");
+        return ctx.toResult(descriptor());
+    }
+
+    /**
+     * Normalizes raw ELF/PE external symbol names (stripping {@code __imp_}, {@code @plt},
+     * {@code @ordinal}, and optional leading {@code _}) without mutating Ghidra state.
+     */
+    public static String normalizeSymbolName(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return null;
+        }
+        String candidate = rawName.trim();
+        if (candidate.startsWith("__imp_")) {
+            candidate = candidate.substring("__imp_".length());
+        }
+        int atIdx = candidate.indexOf('@');
+        if (atIdx > 0) {
+            candidate = candidate.substring(0, atIdx);
+        }
+        if (candidate.startsWith("_") && candidate.length() > 1 && !candidate.startsWith("__")) {
+            return candidate.substring(1);
+        }
+        return candidate;
+    }
+
+    /**
+     * Returns ordered candidate symbol forms for lookup against symbol tables (exact, stripped
+     * {@code __imp_}/{@code @...}, and unprefixed {@code _}).
+     */
+    protected static List<String> symbolLookupCandidates(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return List.of();
+        }
+        List<String> candidates = new ArrayList<>(4);
+        String trimmed = rawName.trim();
+        candidates.add(trimmed);
+        String stripped = trimmed;
+        if (stripped.startsWith("__imp_")) {
+            stripped = stripped.substring("__imp_".length());
+        }
+        int atIdx = stripped.indexOf('@');
+        if (atIdx > 0) {
+            stripped = stripped.substring(0, atIdx);
+        }
+        if (!stripped.equals(trimmed)) {
+            candidates.add(stripped);
+        }
+        if (stripped.startsWith("_") && stripped.length() > 1) {
+            candidates.add(stripped.substring(1));
+        }
+        return candidates;
+    }
+
+    /**
+     * Resolves a canonical {@link NativeOpId} from a {@link ghidra.program.model.address.Address}
+     * and 0-based op ordinal when a {@code PcodeOp} is not directly indexed.
+     */
+    protected static NativeOpId toNativeOpId(Address addr, int opOrdinal) {
+        Objects.requireNonNull(addr, "addr");
+        String space = addr.getAddressSpace() != null && addr.getAddressSpace().getName() != null
+                && !addr.getAddressSpace().getName().isBlank()
+                ? addr.getAddressSpace().getName()
+                : "ram";
+        return new NativeOpId(space, "0x" + Long.toHexString(addr.getOffset()), Math.max(0, opOrdinal));
+    }
+
+    /**
+     * Resolves a Ghidra {@link Address} from a {@link NativeOpId} using {@link FrozenNativeFacts}.
+     */
+    protected static Address resolveOpAddress(FrozenNativeFacts facts, NativeOpId opId) {
+        if (facts == null || opId == null || facts.readOnlyRunContext() == null) {
+            return null;
+        }
+        FlatProgramAPI flatApi = facts.readOnlyRunContext().flatApi();
+        if (flatApi != null) {
+            return flatApi.toAddr(opId.instrOffsetHex());
+        }
+        Program program = facts.readOnlyRunContext().program();
+        if (program != null && program.getAddressFactory() != null) {
+            AddressSpace space = program.getAddressFactory().getAddressSpace(opId.space());
+            if (space == null) {
+                space = program.getAddressFactory().getDefaultAddressSpace();
+            }
+            if (space != null && opId.instrOffsetHex().startsWith("0x")) {
+                long offset = Long.parseUnsignedLong(opId.instrOffsetHex().substring(2), 16);
+                return space.getAddress(offset);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Resolves the {@link AbsEnv} at {@code callOpId} inside {@code callerCtx}.
+     */
+    protected static AbsEnv resolveCallSiteAbsEnv(
+            FrozenNativeFacts facts, Context callerCtx, NativeOpId callOpId) {
+        if (callerCtx == null || callOpId == null) {
+            return null;
+        }
+        Address addr = resolveOpAddress(facts, callOpId);
+        if (addr == null) {
+            return null;
+        }
+        return callerCtx.getAbsEnvIn().get(addr);
+    }
+
+    /**
+     * Extracts a normalized symbol name from a {@link ResolvedCallTarget}.
+     */
+    protected static String resolveTargetSymbol(ResolvedCallTarget target) {
+        if (target == null) {
+            return null;
+        }
+        String raw = target.externalSymbol();
+        if ((raw == null || raw.isBlank()) && target.callee() != null) {
+            Function unwrapped = GhidraAbiAdapter.unwrapThunk(target.callee());
+            raw = unwrapped != null ? unwrapped.getName(false) : target.callee().getName(false);
+        }
+        return normalizeSymbolName(raw);
+    }
+
+    /**
+     * Returns the unwrapped {@link Function} for a {@link ResolvedCallTarget}, if available.
+     */
+    protected static Function resolveTargetCallee(ResolvedCallTarget target) {
+        if (target == null || target.callee() == null) {
+            return null;
+        }
+        Function unwrapped = GhidraAbiAdapter.unwrapThunk(target.callee());
+        return unwrapped != null ? unwrapped : target.callee();
     }
 
     /**
@@ -42,35 +243,22 @@ public abstract class CheckerBase {
         GhidraAbiAdapter sessionAdapter = GlobalState.runSession != null
                 ? GlobalState.runSession.getAbiAdapter()
                 : null;
-        return getParamALocs(function, paramIdx, absEnv, sessionAdapter, false);
+        return getParamALocs(function, paramIdx, absEnv, sessionAdapter, false, CallStage.PRE_CALL);
     }
 
     /**
      * Resolves parameter storage {@link ALoc}s using the supplied {@link GhidraAbiAdapter}
      * at {@link GhidraAbiAdapter.CallStage#PRE_CALL} with thunk unwrapping and zero program mutation.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only calling-convention resolution.
-     * @return a list of parameter {@link ALoc}s.
      */
     public static List<ALoc> getParamALocs(
             Function function, int paramIdx, AbsEnv absEnv, GhidraAbiAdapter abiAdapter) {
-        return getParamALocs(function, paramIdx, absEnv, abiAdapter, false);
+        return getParamALocs(function, paramIdx, absEnv, abiAdapter, false, CallStage.PRE_CALL);
     }
 
     /**
      * Resolves parameter storage {@link ALoc}s using {@link GhidraAbiAdapter} at
      * {@link GhidraAbiAdapter.CallStage#PRE_CALL}, optionally falling back to the adapter's
      * {@code PrototypeModel} when {@code function} declares fewer parameters than {@code paramIdx}.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only calling-convention resolution.
-     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
-     * @return a list of parameter {@link ALoc}s.
      */
     public static List<ALoc> getParamALocs(
             Function function,
@@ -78,22 +266,12 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback) {
-        return getParamALocs(
-                function, paramIdx, absEnv, abiAdapter, allowAbiFallback, GhidraAbiAdapter.CallStage.PRE_CALL);
+        return getParamALocs(function, paramIdx, absEnv, abiAdapter, allowAbiFallback, CallStage.PRE_CALL);
     }
 
     /**
-     * Resolves parameter storage {@link ALoc}s using {@link GhidraAbiAdapter} at the requested
-     * {@link GhidraAbiAdapter.CallStage}, optionally falling back to the adapter's
-     * {@code PrototypeModel} when {@code function} declares fewer parameters than {@code paramIdx}.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only calling-convention resolution.
-     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
-     * @param callStage call-site stack-pointer stage ({@code PRE_CALL} vs {@code AT_CALL_OP}).
-     * @return a list of parameter {@link ALoc}s.
+     * Resolves parameter storage {@link ALoc}s using {@link GhidraAbiAdapter} at the specified
+     * {@link CallStage} without mutating {@code Program}.
      */
     public static List<ALoc> getParamALocs(
             Function function,
@@ -101,13 +279,11 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback,
-            GhidraAbiAdapter.CallStage callStage) {
+            CallStage callStage) {
         if (function == null || absEnv == null || paramIdx < 0) {
             return new ArrayList<>();
         }
-        GhidraAbiAdapter.CallStage effectiveStage = callStage != null
-                ? callStage
-                : GhidraAbiAdapter.CallStage.PRE_CALL;
+        CallStage effectiveStage = callStage != null ? callStage : CallStage.PRE_CALL;
         Function target = GhidraAbiAdapter.unwrapThunk(function);
         Parameter parameter = target != null ? target.getParameter(paramIdx) : null;
         if (parameter == null) {
@@ -154,50 +330,30 @@ public abstract class CheckerBase {
                 return storageToALocs(adjusted, absEnv, 0L);
             }
         }
-        long legacyShift = effectiveStage.isPreReturnAddressPush()
-                ? computeLegacyStackShift(null)
-                : 0L;
-        return varnodeToALocs(varnode, absEnv, legacyShift);
+        long shift = effectiveStage.isPreReturnAddressPush() ? computeLegacyStackShift(null) : 0L;
+        return varnodeToALocs(varnode, absEnv, shift);
     }
 
     /**
      * Joins {@link KSet} values across the resolved parameter {@link ALoc}s, skipping {@code null} lookups.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @return the joined {@link KSet}, or {@code BOT} when no entry is found.
      */
     public static KSet getParamKSet(Function function, int paramIdx, AbsEnv absEnv) {
         GhidraAbiAdapter sessionAdapter = GlobalState.runSession != null
                 ? GlobalState.runSession.getAbiAdapter()
                 : null;
-        return getParamKSet(function, paramIdx, absEnv, sessionAdapter, false);
+        return getParamKSet(function, paramIdx, absEnv, sessionAdapter, false, CallStage.PRE_CALL);
     }
 
     /**
      * Joins {@link KSet} values across parameter {@link ALoc}s resolved via {@code abiAdapter}.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only parameter resolution.
-     * @return the joined {@link KSet}, or {@code BOT} when no entry is found.
      */
     public static KSet getParamKSet(
             Function function, int paramIdx, AbsEnv absEnv, GhidraAbiAdapter abiAdapter) {
-        return getParamKSet(function, paramIdx, absEnv, abiAdapter, false);
+        return getParamKSet(function, paramIdx, absEnv, abiAdapter, false, CallStage.PRE_CALL);
     }
 
     /**
      * Joins {@link KSet} values across parameter {@link ALoc}s resolved via {@code abiAdapter}.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only parameter resolution.
-     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
-     * @return the joined {@link KSet}, or {@code BOT} when no entry is found.
      */
     public static KSet getParamKSet(
             Function function,
@@ -205,21 +361,12 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback) {
-        return getParamKSet(
-                function, paramIdx, absEnv, abiAdapter, allowAbiFallback, GhidraAbiAdapter.CallStage.PRE_CALL);
+        return getParamKSet(function, paramIdx, absEnv, abiAdapter, allowAbiFallback, CallStage.PRE_CALL);
     }
 
     /**
      * Joins {@link KSet} values across parameter {@link ALoc}s resolved via {@code abiAdapter}
-     * at the specified {@link GhidraAbiAdapter.CallStage}.
-     *
-     * @param function the callee function (or thunk).
-     * @param paramIdx 0-based parameter index.
-     * @param absEnv the abstract environment at the call site.
-     * @param abiAdapter optional ABI adapter for read-only parameter resolution.
-     * @param allowAbiFallback if {@code true}, queries {@code PrototypeModel} when parameter metadata is absent.
-     * @param callStage call-site stack-pointer stage ({@code PRE_CALL} vs {@code AT_CALL_OP}).
-     * @return the joined {@link KSet}, or {@code BOT} when no entry is found.
+     * at the specified {@link CallStage}.
      */
     public static KSet getParamKSet(
             Function function,
@@ -227,7 +374,7 @@ public abstract class CheckerBase {
             AbsEnv absEnv,
             GhidraAbiAdapter abiAdapter,
             boolean allowAbiFallback,
-            GhidraAbiAdapter.CallStage callStage) {
+            CallStage callStage) {
         KSet res = null;
         if (absEnv != null) {
             for (ALoc aLoc : getParamALocs(function, paramIdx, absEnv, abiAdapter, allowAbiFallback, callStage)) {
@@ -250,8 +397,6 @@ public abstract class CheckerBase {
     /**
      * Returns the active {@link GhidraAbiAdapter} from {@link GlobalState#runSession} or creates a
      * read-only legacy adapter from {@link GlobalState#currentProgram} when supported.
-     *
-     * @return the ABI adapter, or {@code null} when unavailable.
      */
     protected static GhidraAbiAdapter resolveAbiAdapter() {
         if (GlobalState.runSession != null && GlobalState.runSession.getAbiAdapter() != null) {
@@ -262,9 +407,6 @@ public abstract class CheckerBase {
 
     /**
      * Returns all converged {@link Context}s belonging to {@code function} from {@link Context#getPool()}.
-     *
-     * @param function the target function.
-     * @return matching contexts.
      */
     protected static List<Context> getContextsForFunction(Function function) {
         List<Context> result = new ArrayList<>();
@@ -349,7 +491,7 @@ public abstract class CheckerBase {
     }
 
     /**
-     * Run the checker.
+     * Run the checker in legacy mode.
      *
      * @return true if there are warnings generated, false otherwise.
      */
@@ -357,9 +499,6 @@ public abstract class CheckerBase {
 
     /**
      * Get a new report for this checker.
-     *
-     * @param details the detail description of the report.
-     * @return the new cwe report.
      */
     public CWEReport getNewReport(String details) {
         return new CWEReport(cwe, version, details);
@@ -367,8 +506,6 @@ public abstract class CheckerBase {
 
     /**
      * Get the cwe number.
-     *
-     * @return the cwe number string.
      */
     public String getCwe() {
         return cwe;

@@ -1,11 +1,22 @@
 package com.bai.checkers;
 
+import com.bai.contract.Identities.ContextId;
+import com.bai.contract.Identities.NativeOpId;
+import com.bai.contract.Identities.ScopeId;
+import com.bai.contract.StatusEnums.CapabilityId;
+import com.bai.contract.StatusEnums.EvidenceKind;
+import com.bai.contract.StatusEnums.NativeObligationId;
 import com.bai.env.AbsEnv;
 import com.bai.env.AbsVal;
 import com.bai.env.Context;
 import com.bai.env.KSet;
 import com.bai.solver.CallGraph;
+import com.bai.solver.FrozenNativeFacts;
+import com.bai.solver.ResolvedCallSiteIndex.CallSiteKey;
+import com.bai.solver.ResolvedCallSiteIndex.ResolvedCallTarget;
 import com.bai.util.CWEReport;
+import com.bai.util.GhidraAbiAdapter;
+import com.bai.util.GhidraAbiAdapter.CallStage;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import com.bai.util.StringUtils;
@@ -16,14 +27,33 @@ import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
-import java.util.List;
-import java.util.Set;
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * CWE-426: Untrusted Search Path
  */
 public class CWE426 extends CheckerBase {
+
+    public static final String CHECKER_ID = "cwe426";
+
+    private static final CheckerDescriptor DESCRIPTOR = new CheckerDescriptor(
+            CHECKER_ID,
+            "0.1",
+            "Untrusted Search Path via privilege-dropping callers or relative exec paths.",
+            CheckerDescriptor.LINUX_ELF64_ONLY,
+            Set.<CapabilityId>of(),
+            EnumSet.of(
+                    NativeObligationId.SCOPE,
+                    NativeObligationId.SEMANTICS,
+                    NativeObligationId.DOMAIN,
+                    NativeObligationId.CONVERGENCE),
+            false,
+            null);
 
     private final Set<String> privilegeFunctions = Set.of(
             "setuid", "setreuid", "setresuid", "setresgid", "seteuid", "setegid"
@@ -37,6 +67,97 @@ public class CWE426 extends CheckerBase {
         description = "Untrusted Search Path: The application searches for critical resources "
                 + "using an externally-supplied search path that can point to resources that "
                 + "are not under the application's direct control.";
+    }
+
+    @Override
+    public CheckerDescriptor descriptor() {
+        return DESCRIPTOR;
+    }
+
+    @Override
+    public CheckerExecutionResult evaluate(CheckerContext ctx) {
+        Objects.requireNonNull(ctx, "ctx");
+        FrozenNativeFacts facts = ctx.nativeFacts();
+        if (facts == null) {
+            return ctx.toResult(DESCRIPTOR);
+        }
+        GhidraAbiAdapter abiAdapter = facts.readOnlyRunContext() != null
+                ? facts.readOnlyRunContext().abiAdapter()
+                : null;
+        CallGraph callGraph = facts.callGraph();
+
+        record ExecCall(ContextId ctxId, NativeOpId opId, Function callerFn, Function callee, String sym, AbsEnv env) {
+        }
+        List<Function> privCallers = new ArrayList<>();
+        List<ExecCall> execCalls = new ArrayList<>();
+
+        for (Map.Entry<CallSiteKey, Set<ResolvedCallTarget>> entry :
+                facts.resolvedCallSiteIndex().entries().entrySet()) {
+            CallSiteKey key = entry.getKey();
+            ContextId callerCtxId = key.callerContextId();
+            NativeOpId callOpId = key.callOpId();
+            ctx.recordAccessedScope(ScopeId.context(callerCtxId));
+            Context callerCtx = facts.context(callerCtxId);
+            Function callerFn = callerCtx != null ? callerCtx.getFunction() : null;
+            AbsEnv absEnv = resolveCallSiteAbsEnv(facts, callerCtx, callOpId);
+            for (ResolvedCallTarget target : entry.getValue()) {
+                String sym = resolveTargetSymbol(target);
+                Function callee = resolveTargetCallee(target);
+                if (sym == null) {
+                    continue;
+                }
+                if (privilegeFunctions.contains(sym) && callerFn != null) {
+                    privCallers.add(callerFn);
+                }
+                if (execFunctions.contains(sym)) {
+                    execCalls.add(new ExecCall(callerCtxId, callOpId, callerFn, callee, sym, absEnv));
+                }
+            }
+        }
+
+        for (ExecCall exec : execCalls) {
+            if (exec.callerFn() != null && callGraph != null) {
+                for (Function privCaller : privCallers) {
+                    if (privCaller.equals(exec.callerFn()) || callGraph.hasPath(privCaller, exec.callerFn())) {
+                        ctx.emitObservation(ctx.buildObservation(
+                                EvidenceKind.OBSERVATION,
+                                "CWE-426",
+                                null,
+                                exec.opId(),
+                                exec.ctxId(),
+                                exec.sym() + ":PRIV_EXEC",
+                                "Unsafe use of system()/popen() reachable from privilege-changing function",
+                                List.of()));
+                        break;
+                    }
+                }
+            }
+            if (exec.callee() == null || exec.env() == null) {
+                continue;
+            }
+            if (exec.callee().getParameterCount() > 0 && exec.callee().getParameterCount() < 1) {
+                continue;
+            }
+            KSet argKSet = getParamKSet(exec.callee(), 0, exec.env(), abiAdapter, true, CallStage.PRE_CALL);
+            if (!argKSet.isNormal()) {
+                continue;
+            }
+            for (AbsVal ptrAbsVal : argKSet) {
+                String str = StringUtils.getString(ptrAbsVal, exec.env());
+                if (str != null && str.indexOf('/') != 0) {
+                    ctx.emitObservation(ctx.buildObservation(
+                            EvidenceKind.OBSERVATION,
+                            "CWE-426",
+                            null,
+                            exec.opId(),
+                            exec.ctxId(),
+                            exec.sym() + ":REL_PATH",
+                            "Relative path \"" + str + "\" found for \"" + exec.sym() + "()\" call",
+                            List.of()));
+                }
+            }
+        }
+        return ctx.toResult(DESCRIPTOR);
     }
 
     private boolean checkFunctionParameters(AbsEnv absEnv, Function callee, Address address) {
@@ -168,7 +289,7 @@ public class CWE426 extends CheckerBase {
                     continue;
                 }
                 Logging.debug(fromAddress + " -> " + toAddress + " " + callee.getName());
-                for (Context context : Context.getContext(caller)) {
+                for (Context context : getContextsForFunction(caller)) {
                     AbsEnv absEnv = context.getAbsEnvIn().get(fromAddress);
                     if (absEnv == null) {
                         continue;

@@ -1,7 +1,14 @@
 package com.bai.checkers;
 
+import com.bai.contract.Identities.ContextId;
+import com.bai.contract.Identities.FunctionId;
+import com.bai.contract.Identities.LocationId;
+import com.bai.contract.Identities.ScopeId;
+import com.bai.contract.StatusEnums.CapabilityId;
 import com.bai.contract.StatusEnums.DiagnosticCode;
+import com.bai.contract.StatusEnums.DiagnosticSeverity;
 import com.bai.contract.StatusEnums.EvidenceKind;
+import com.bai.contract.StatusEnums.NativeObligationId;
 import com.bai.env.ALoc;
 import com.bai.env.AbsEnv;
 import com.bai.env.Context;
@@ -23,6 +30,7 @@ import com.bai.env.funcs.externalfuncs.RecvFunction;
 import com.bai.env.funcs.externalfuncs.ScanfFunction;
 import com.bai.env.funcs.externalfuncs.SscanfFunction;
 import com.bai.solver.FinalizedOpFact;
+import com.bai.solver.ResolvedCallSiteIndex;
 import com.bai.util.CWEReport;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
@@ -33,18 +41,108 @@ import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
  * Post-convergence and legacy detector for CWE-190 (Integer Overflow) and CWE-191 (Integer Underflow).
  */
-public class IntegerOverflowUnderflow {
+public class IntegerOverflowUnderflow extends CheckerBase {
 
+    public static final String CHECKER_ID = "integer_overflow_underflow";
     public static final String CWE190 = "CWE190"; // Integer Overflow
     public static final String CWE191 = "CWE191"; // Integer Underflow
     public static final String VERSION = "0.1";
+
+    private static final CheckerDescriptor DESCRIPTOR = new CheckerDescriptor(
+            CHECKER_ID,
+            VERSION,
+            "Integer overflow and underflow detector for CWE-190 and CWE-191 with qualified input provenance.",
+            CheckerDescriptor.ALL_PROFILES,
+            Set.<CapabilityId>of(),
+            EnumSet.of(
+                    NativeObligationId.SCOPE,
+                    NativeObligationId.SEMANTICS,
+                    NativeObligationId.DOMAIN,
+                    NativeObligationId.CONVERGENCE,
+                    NativeObligationId.PROVENANCE),
+            false,
+            null);
+
+    public IntegerOverflowUnderflow() {
+        super("IntegerOverflowUnderflow", VERSION);
+        this.description = DESCRIPTOR.description();
+    }
+
+    @Override
+    public CheckerDescriptor descriptor() {
+        return DESCRIPTOR;
+    }
+
+    @Override
+    public boolean usesOpFactStream() {
+        return true;
+    }
+
+    @Override
+    public void onOpFact(FinalizedOpFact fact, CheckerContext ctx) {
+        if (fact == null || ctx == null) {
+            return;
+        }
+        for (OverflowFinding finding : evaluateOpFact(fact)) {
+            LocationId loc = fact.opId() != null
+                    ? fact.opId()
+                    : (finding.address() != null
+                    ? toNativeOpId(finding.address(), fact.opIndex())
+                    : new FunctionId("ram", "0x0"));
+            ContextId ctxId = ResolvedCallSiteIndex.toContextId(
+                    finding.context() != null ? finding.context() : fact.context());
+            ScopeId scope = ctxId != null
+                    ? ScopeId.context(ctxId)
+                    : (fact.scopeId() != null ? fact.scopeId() : ScopeId.run());
+            List<String> diagIds = List.of();
+            if (finding.diagnosticCode() != null) {
+                var diag = ctx.emitDiagnostic(
+                        finding.diagnosticCode(),
+                        DiagnosticSeverity.WARNING,
+                        finding.details(),
+                        scope,
+                        loc);
+                diagIds = List.of(diag.diagnosticId());
+            }
+            String formattedCwe = CWE190.equals(finding.cwe()) ? "CWE-190" : "CWE-191";
+            String targetKey = formattedCwe
+                    + (finding.diagnosticCode() != null ? ":" + finding.diagnosticCode().name() : ":ARITH");
+            ctx.emitObservation(ctx.buildObservation(
+                    finding.evidenceKind(),
+                    formattedCwe,
+                    null,
+                    loc,
+                    ctxId,
+                    targetKey,
+                    finding.details(),
+                    diagIds));
+        }
+    }
+
+    @Override
+    public CheckerExecutionResult evaluate(CheckerContext ctx) {
+        Objects.requireNonNull(ctx, "ctx");
+        if (!ctx.opFactsStreamed() && ctx.nativeFacts() != null) {
+            CheckerRunner.streamReplayAllContexts(ctx.nativeFacts(), fact -> onOpFact(fact, ctx));
+        }
+        return ctx.toResult(DESCRIPTOR);
+    }
+
+    @Override
+    public boolean check() {
+        int before = Logging.getCWEReports().size();
+        CheckerManager.runLegacyPostConvergenceCheckers();
+        return Logging.getCWEReports().size() > before;
+    }
 
     /**
      * Immutable finding produced by post-convergence integer overflow/underflow evaluation.

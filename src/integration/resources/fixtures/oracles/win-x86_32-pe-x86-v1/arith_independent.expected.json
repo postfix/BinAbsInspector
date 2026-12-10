@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_32-pe-x86-v1",
+  "fixture_class": "arith_independent",
+  "binary": "arith_independent.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x4015cd",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": true,
+  "expected_benign_checker_assessment": "INCOMPLETE",
+  "cases": [
+    {
+      "case_id": "backward_benign_sum",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x4015f3",
+        "opcode": "INT_ADD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x4015db",
+        "0x4015e3",
+        "0x4015eb",
+        "0x4015ef",
+        "0x4015f3"
+      ],
+      "must_exclude_instrs": [
+        "0x401620",
+        "0x40162b"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    },
+    {
+      "case_id": "forward_benign_a",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x4015db",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "FORWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x4015db",
+        "0x4015eb",
+        "0x4015f3",
+        "0x4015f5",
+        "0x4015fd"
+      ],
+      "must_exclude_instrs": [
+        "0x4015e3",
+        "0x401620",
+        "0x40162b"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    }
+  ]
+}

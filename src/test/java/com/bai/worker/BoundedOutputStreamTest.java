@@ -73,7 +73,7 @@ public class BoundedOutputStreamTest {
                 out.write('f');
                 Assert.fail("Expected ReportLimitExceededException at maxBytes + 1");
             } catch (BoundedOutputStream.ReportLimitExceededException expected) {
-                Assert.assertTrue(expected instanceof IOException);
+                Assert.assertNotNull(expected.getMessage());
                 Assert.assertEquals(5L, expected.getMaxBytes());
                 Assert.assertEquals(6L, expected.getAttemptedTotalBytes());
             }
@@ -289,6 +289,90 @@ public class BoundedOutputStreamTest {
         } catch (IOException expected) {
             Assert.assertTrue(expected.getMessage().contains("directory"));
         }
+    }
+
+    @Test
+    public void testReportLimitExceededExceptionMessageConstructorAndGetters() {
+        BoundedOutputStream.ReportLimitExceededException ex =
+                new BoundedOutputStream.ReportLimitExceededException("custom limit error", 128L, 256L);
+        Assert.assertEquals("custom limit error", ex.getMessage());
+        Assert.assertEquals(128L, ex.getMaxBytes());
+        Assert.assertEquals(256L, ex.getAttemptedTotalBytes());
+    }
+
+    @Test
+    public void testWriteCandidateAtomicallyRejectsNegativeMaxBytes() throws Exception {
+        Path workDir = tempFolder.newFolder("work-neg-max").toPath();
+        Path target = workDir.resolve("candidate.json");
+        WorkerCandidate candidate = buildValidCandidate(List.of());
+        try {
+            BoundedOutputStream.writeCandidateAtomically(
+                    target, candidate, -1L, () -> buildOverflowFallback(0L));
+            Assert.fail("Expected IllegalArgumentException for negative maxBytes");
+        } catch (IllegalArgumentException expected) {
+            Assert.assertTrue(expected.getMessage().contains("maxBytes"));
+        }
+    }
+
+    @Test
+    public void testWriteCandidateAtomicallyRejectsSymlinkTarget() throws Exception {
+        Path workDir = tempFolder.newFolder("work-symlink").toPath();
+        Path realTarget = workDir.resolve("real.json");
+        Files.writeString(realTarget, "{}", StandardCharsets.UTF_8);
+        Path linkTarget = workDir.resolve("link-candidate.json");
+        Files.createSymbolicLink(linkTarget, realTarget);
+
+        WorkerCandidate candidate = buildValidCandidate(List.of());
+        try {
+            BoundedOutputStream.writeCandidateAtomically(
+                    linkTarget, candidate, 65536L, () -> buildOverflowFallback(65536L));
+            Assert.fail("Expected IOException when target is a symbolic link");
+        } catch (IOException expected) {
+            Assert.assertTrue(expected.getMessage().contains("symlink"));
+        }
+    }
+
+    @Test
+    public void testWriteCandidateAtomicallyRejectsMissingOrNonDirectoryParent() throws Exception {
+        Path workDir = tempFolder.newFolder("work-bad-parent").toPath();
+        WorkerCandidate candidate = buildValidCandidate(List.of());
+
+        Path missingParentTarget = workDir.resolve("missing-subdir/candidate.json");
+        try {
+            BoundedOutputStream.writeCandidateAtomically(
+                    missingParentTarget, candidate, 65536L, () -> buildOverflowFallback(65536L));
+            Assert.fail("Expected IOException when parent directory does not exist");
+        } catch (IOException expected) {
+            Assert.assertTrue(expected.getMessage().contains("parent directory"));
+        }
+
+        Path regularFileParent = workDir.resolve("regular-file");
+        Files.writeString(regularFileParent, "not a directory", StandardCharsets.UTF_8);
+        Path fileParentTarget = regularFileParent.resolve("candidate.json");
+        try {
+            BoundedOutputStream.writeCandidateAtomically(
+                    fileParentTarget, candidate, 65536L, () -> buildOverflowFallback(65536L));
+            Assert.fail("Expected IOException when parent is a regular file");
+        } catch (IOException expected) {
+            Assert.assertTrue(expected.getMessage().contains("parent directory"));
+        }
+    }
+
+    @Test
+    public void testWriteCandidateAtomicallyThrowsWhenFallbackSupplierReturnsNull() throws Exception {
+        Path workDir = tempFolder.newFolder("work-null-fallback").toPath();
+        Path target = workDir.resolve("candidate.json");
+        WorkerCandidate candidate = buildValidCandidate(List.of());
+
+        try {
+            BoundedOutputStream.writeCandidateAtomically(target, candidate, 64L, () -> null);
+            Assert.fail("Expected IOException when overflowFallbackSupplier returns null");
+        } catch (IOException expected) {
+            Assert.assertTrue(expected.getMessage().contains("overflowFallbackSupplier returned null"));
+            Assert.assertTrue(expected.getCause() instanceof BoundedOutputStream.ReportLimitExceededException);
+        }
+        Assert.assertFalse(Files.exists(target));
+        assertNoTempFiles(workDir);
     }
 
     private static void assertNoTempFiles(Path dir) throws IOException {

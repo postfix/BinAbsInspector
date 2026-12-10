@@ -1,6 +1,16 @@
 package com.bai.checkers;
 
+import com.bai.contract.Identities.ContextId;
+import com.bai.contract.Identities.NativeOpId;
+import com.bai.contract.Identities.ScopeId;
+import com.bai.contract.StatusEnums.CapabilityId;
+import com.bai.contract.StatusEnums.EvidenceKind;
+import com.bai.contract.StatusEnums.NativeObligationId;
+import com.bai.env.Context;
 import com.bai.solver.CallGraph;
+import com.bai.solver.FrozenNativeFacts;
+import com.bai.solver.ResolvedCallSiteIndex.CallSiteKey;
+import com.bai.solver.ResolvedCallSiteIndex.ResolvedCallTarget;
 import com.bai.util.CWEReport;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
@@ -11,13 +21,28 @@ import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolTable;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
  * CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition
  */
 public class CWE367 extends CheckerBase {
+
+    public static final String CHECKER_ID = "cwe367";
+
+    private static final CheckerDescriptor DESCRIPTOR = new CheckerDescriptor(
+            CHECKER_ID,
+            "0.1",
+            "Time-of-check Time-of-use (TOCTOU) Race Condition between access/stat and open.",
+            CheckerDescriptor.LINUX_ELF64_ONLY,
+            Set.<CapabilityId>of(),
+            EnumSet.of(NativeObligationId.SCOPE, NativeObligationId.CONVERGENCE),
+            false,
+            null);
 
     private final Set<String> accessName = Set.of("access", "stat");
     private final String openName = "open";
@@ -28,6 +53,68 @@ public class CWE367 extends CheckerBase {
                 + "before using that resource, but the resource's state can change between the check and the use "
                 + "in a way that invalidates the results of the check. "
                 + "This can cause the software to perform invalid actions when the resource is in an unexpected state.";
+    }
+
+    @Override
+    public CheckerDescriptor descriptor() {
+        return DESCRIPTOR;
+    }
+
+    @Override
+    public CheckerExecutionResult evaluate(CheckerContext ctx) {
+        Objects.requireNonNull(ctx, "ctx");
+        FrozenNativeFacts facts = ctx.nativeFacts();
+        if (facts == null) {
+            return ctx.toResult(DESCRIPTOR);
+        }
+        CallGraph callGraph = facts.callGraph();
+        record CallRecord(ContextId ctxId, NativeOpId opId, Function callerFn, String sym) {
+        }
+        List<CallRecord> accessCalls = new ArrayList<>();
+        List<CallRecord> openCalls = new ArrayList<>();
+
+        for (Map.Entry<CallSiteKey, Set<ResolvedCallTarget>> entry :
+                facts.resolvedCallSiteIndex().entries().entrySet()) {
+            CallSiteKey key = entry.getKey();
+            ContextId callerCtxId = key.callerContextId();
+            NativeOpId callOpId = key.callOpId();
+            ctx.recordAccessedScope(ScopeId.context(callerCtxId));
+            Context callerCtx = facts.context(callerCtxId);
+            Function callerFn = callerCtx != null ? callerCtx.getFunction() : null;
+            if (callerFn == null) {
+                continue;
+            }
+            for (ResolvedCallTarget target : entry.getValue()) {
+                String sym = resolveTargetSymbol(target);
+                if (sym == null) {
+                    continue;
+                }
+                if (accessName.contains(sym)) {
+                    accessCalls.add(new CallRecord(callerCtxId, callOpId, callerFn, sym));
+                } else if (openName.equals(sym)) {
+                    openCalls.add(new CallRecord(callerCtxId, callOpId, callerFn, sym));
+                }
+            }
+        }
+
+        for (CallRecord acc : accessCalls) {
+            for (CallRecord open : openCalls) {
+                boolean reachable = acc.callerFn().equals(open.callerFn())
+                        || (callGraph != null && callGraph.hasPath(acc.callerFn(), open.callerFn()));
+                if (reachable) {
+                    ctx.emitObservation(ctx.buildObservation(
+                            EvidenceKind.OBSERVATION,
+                            "CWE-367",
+                            null,
+                            open.opId(),
+                            open.ctxId(),
+                            "TOCTOU:" + acc.sym() + "->" + openName,
+                            "Possible TOCTOU combination \"" + acc.sym() + "()\" and \"" + openName + "()\"",
+                            List.of()));
+                }
+            }
+        }
+        return ctx.toResult(DESCRIPTOR);
     }
 
     private ArrayList<Address> hasPathToSymbols(CallGraph callGraph, Function function, ArrayList<Symbol> symbols) {

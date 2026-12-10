@@ -30,16 +30,47 @@ import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Registry and post-convergence/offline runner for BinAbsInspector CWE checkers.
  */
 public class CheckerManager {
 
-    private static final Map<String, CheckerBase> CHECKER_MAP = Map.ofEntries(
+    /**
+     * Strict Phase 4 compiled-Java checker registry keyed by lowercase {@code checker_id}
+     * with 1:1 parity against {@code ProfileManifest.registered_checker_ids[]}, yielding fresh
+     * {@link CheckerBase} instances per run (§8).
+     */
+    public static final Map<String, Supplier<CheckerBase>> STRICT_CHECKER_MAP;
+
+    static {
+        Map<String, Supplier<CheckerBase>> strict = new LinkedHashMap<>();
+        strict.put("memory_corruption", MemoryCorruption::new);
+        strict.put("integer_overflow_underflow", IntegerOverflowUnderflow::new);
+        strict.put("cwe190_alloc_pattern", CWE190::new);
+        strict.put("cwe134", CWE134::new);
+        strict.put("cwe467", CWE467::new);
+        strict.put("cwe676", CWE676::new);
+        strict.put("cwe78", CWE78::new);
+        strict.put("cwe367", CWE367::new);
+        strict.put("cwe426", CWE426::new);
+        strict.put("cwe732", CWE732::new);
+        strict.put(BenignArithmeticPropertyChecker.CHECKER_ID, BenignArithmeticPropertyChecker::new);
+        STRICT_CHECKER_MAP = Collections.unmodifiableMap(strict);
+    }
+
+    /**
+     * Legacy uppercase offline checker registry preserved for {@code ConfigDialog},
+     * {@code Config.HeadlessParser}, and upstream script tests (§8).
+     */
+    public static final Map<String, CheckerBase> LEGACY_CHECKER_MAP = Map.ofEntries(
             Map.entry("CWE134", new CWE134()),
             Map.entry("CWE190", new CWE190()),
             Map.entry("CWE367", new CWE367()),
@@ -50,7 +81,25 @@ public class CheckerManager {
     );
 
     /**
-     * Add all registered checkers to config.
+     * Returns all registered strict checker IDs in canonical registration order.
+     */
+    public static Set<String> getStrictCheckerIds() {
+        return STRICT_CHECKER_MAP.keySet();
+    }
+
+    /**
+     * Instantiates a fresh strict checker by {@code checkerId}, or {@code null} if unregistered.
+     */
+    public static CheckerBase createStrictChecker(String checkerId) {
+        if (checkerId == null) {
+            return null;
+        }
+        Supplier<CheckerBase> supplier = STRICT_CHECKER_MAP.get(checkerId);
+        return supplier != null ? supplier.get() : null;
+    }
+
+    /**
+     * Add all registered legacy checkers to config.
      *
      * @param config the config object.
      */
@@ -58,11 +107,11 @@ public class CheckerManager {
         if (config == null) {
             return;
         }
-        CHECKER_MAP.keySet().forEach(config::addChecker);
+        LEGACY_CHECKER_MAP.keySet().forEach(config::addChecker);
     }
 
     /**
-     * Run all offline checkers specified in config.
+     * Run all legacy offline checkers specified in config.
      *
      * @param config the config object.
      */
@@ -71,7 +120,7 @@ public class CheckerManager {
             return;
         }
         for (String name : config.getCheckers()) {
-            CheckerBase checker = CHECKER_MAP.get(name);
+            CheckerBase checker = LEGACY_CHECKER_MAP.get(name);
             if (checker != null) {
                 Logging.info("Running checker " + checker.getCwe());
                 checker.check();
@@ -556,7 +605,7 @@ public class CheckerManager {
      * @return a string array of checker names.
      */
     public static String[] getCheckerNames() {
-        return CHECKER_MAP.keySet().toArray(new String[0]);
+        return LEGACY_CHECKER_MAP.keySet().toArray(new String[0]);
     }
 
     /**
@@ -566,6 +615,6 @@ public class CheckerManager {
      * @return true if the checker name has registered, false otherwise.
      */
     public static boolean hasChecker(String name) {
-        return CHECKER_MAP.containsKey(name);
+        return LEGACY_CHECKER_MAP.containsKey(name);
     }
 }

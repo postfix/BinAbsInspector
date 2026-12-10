@@ -907,6 +907,20 @@ public class PcodeVisitor implements PurePcodeTransfer.ControlFlowHandler {
             }
         }
 
+        ExternalResolution iatStub = transfer.resolveIatJumpStub(callee);
+        if (iatStub != null) {
+            return handleExternalCall(
+                    pcode,
+                    branchEnv,
+                    tmpEnv,
+                    iatStub.externalFunction(),
+                    iatStub.symbolName(),
+                    indirect,
+                    tailCall,
+                    opIndex,
+                    opId);
+        }
+
         boolean isMappedAddr = targetAddress != null && FunctionModelManager.isFunctionAddressMapped(targetAddress);
         boolean isMappedSym = callee.getEntryPoint() != null
                 && FunctionModelManager.isFunctionAddressMapped(callee.getEntryPoint());

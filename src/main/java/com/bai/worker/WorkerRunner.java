@@ -1,5 +1,7 @@
 package com.bai.worker;
 
+import com.bai.checkers.CheckerExecutionResult;
+import com.bai.checkers.CheckerRunner;
 import com.bai.contract.AnalysisConfig;
 import com.bai.contract.AnalysisConfig.EntryPoint;
 import com.bai.contract.AnalysisConfig.SliceRequestSpec;
@@ -38,6 +40,9 @@ import com.bai.contract.StatusEnums.WritableGlobalsAssumption;
 import com.bai.contract.StrictJsonCodec;
 import com.bai.contract.WorkerCandidate;
 import com.bai.contract.WorkerRequest;
+import com.bai.dep.DependencyGraph;
+import com.bai.dep.SliceService;
+import com.bai.dep.SliceService.SliceRequest;
 import com.bai.env.funcs.FunctionModelManager;
 import com.bai.env.funcs.FunctionSignatureRegistry;
 import com.bai.solver.ConstraintSolver;
@@ -68,10 +73,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
@@ -181,18 +190,34 @@ public final class WorkerRunner {
     private WorkerState currentState = WorkerState.VALIDATING;
 
     /**
-     * Creates a default Phase 3b {@link WorkerRunner} using standard container paths and stub
-     * {@code DEPENDENCIES}/{@code CHECKING} adapters.
+     * Creates a default Phase 4 {@link WorkerRunner} using standard container paths and live
+     * {@code DEPENDENCIES}/{@code CHECKING} adapters ({@link SliceService} + {@link CheckerRunner}).
      */
     public WorkerRunner() {
         this(
                 resolveInputDir(),
                 resolveWorkDir(),
-                new Phase3bStubDependencyAdapter(),
-                new Phase3bStubCheckerAdapter(),
+                new LivePhase4DependencyAdapter(),
+                new LivePhase4CheckerAdapter(),
                 defaultSolverDriver(),
                 WorkerRunner::resolveGhidraRevision,
                 true,
+                null);
+    }
+
+    /**
+     * Creates a {@link WorkerRunner} with explicit input/work directories and default live Phase 4
+     * {@code DEPENDENCIES}/{@code CHECKING} adapters (no JVM shutdown hook, for unit tests).
+     */
+    public WorkerRunner(Path inputDir, Path workDir) {
+        this(
+                inputDir,
+                workDir,
+                new LivePhase4DependencyAdapter(),
+                new LivePhase4CheckerAdapter(),
+                defaultSolverDriver(),
+                WorkerRunner::resolveGhidraRevision,
+                false,
                 null);
     }
 
@@ -259,6 +284,22 @@ public final class WorkerRunner {
      */
     public static WorkerCandidate runFromHeadless(Program program, TaskMonitor monitor) {
         return new WorkerRunner().run(program, monitor);
+    }
+
+    /**
+     * Returns the live Phase 4 {@link DependencyAdapter} backed by {@link CheckerRunner},
+     * {@link ScopeReplayCoordinator}, and {@link SliceService}.
+     */
+    public static DependencyAdapter livePhase4DependencyAdapter() {
+        return new LivePhase4DependencyAdapter();
+    }
+
+    /**
+     * Returns the live Phase 4 {@link CheckerAdapter} backed by {@link CheckerRunner}
+     * and {@link ScopeReplayCoordinator}.
+     */
+    public static CheckerAdapter livePhase4CheckerAdapter() {
+        return new LivePhase4CheckerAdapter();
     }
 
     /**
@@ -976,6 +1017,150 @@ public final class WorkerRunner {
         }
     }
 
+    private record FrozenDependencyBundle(
+            CheckerRunner runner,
+            CheckerRunner.SliceCollectionResult slicePrep,
+            List<CapabilityStatus> effectiveCapabilities,
+            Map<ScopeId, DependencyGraph> frozenGraphs,
+            Map<SliceRequest, SliceResultEntry> frozenCheckerSlices) {
+    }
+
+    /**
+     * Live Phase 4 {@link DependencyAdapter}: runs pre-materialization eligibility & streaming
+     * {@code collectSliceRequests} via {@link ScopeReplayCoordinator} only when eligible slice-using
+     * checkers are selected, executes CLI {@code slice_requests[]} before checker slice requests
+     * through {@link SliceService}, applies zero-trigger capability summaries, and freezes
+     * {@link DependenciesSection}, CLI {@link SliceResultEntry}s, materialized graphs, and
+     * checker slice results before {@code CHECKING} starts (§5, §7, §8).
+     */
+    private static final class LivePhase4DependencyAdapter implements DependencyAdapter {
+
+        @Override
+        public DependencyOutcome execute(
+                RunSession session, FrozenNativeFacts facts, ScopeReplayCoordinator replayCoordinator) {
+            AnalysisConfig cfg = session.getEffectiveConfig();
+            List<String> selectedCheckerIds = cfg != null && cfg.checkerIds() != null
+                    ? cfg.checkerIds()
+                    : List.of();
+            List<SliceRequestSpec> rawCliSpecs = cfg != null && cfg.sliceRequests() != null
+                    ? cfg.sliceRequests()
+                    : List.of();
+
+            CheckerRunner runner = new CheckerRunner();
+            Set<CapabilityId> qualifiedCaps = EnumSet.allOf(CapabilityId.class);
+            CheckerRunner.SliceCollectionResult slicePrep = runner.collectSliceRequests(
+                    session,
+                    facts,
+                    selectedCheckerIds,
+                    qualifiedCaps,
+                    replayCoordinator::replayAll);
+
+            List<SliceRequest> cliRequests = new ArrayList<>(rawCliSpecs.size());
+            Set<CapabilityId> cliRequiredCaps = EnumSet.noneOf(CapabilityId.class);
+            for (SliceRequestSpec spec : rawCliSpecs) {
+                cliRequiredCaps.addAll(SliceService.requiredCapabilitiesFor(spec.scope(), spec.relations()));
+                cliRequests.add(new SliceRequest(
+                        spec.requestId(),
+                        null,
+                        spec.seed(),
+                        spec.scope(),
+                        spec.direction(),
+                        spec.relations(),
+                        spec.workBudget()));
+            }
+            cliRequests.sort(SliceService.CLI_REQUEST_ORDER);
+
+            List<SliceRequest> checkerRequests = new ArrayList<>(slicePrep.sliceRequests());
+            checkerRequests.sort(SliceService.CANONICAL_CHECKER_REQUEST_ORDER);
+
+            SliceService sliceService = new SliceService(facts, session.getDiagnosticCollector());
+            List<SliceResultEntry> allResults = sliceService.executeAll(cliRequests, checkerRequests);
+
+            int cliCount = cliRequests.size();
+            List<SliceResultEntry> cliSliceResults = cliCount == 0
+                    ? List.of()
+                    : List.copyOf(allResults.subList(0, cliCount));
+
+            Map<SliceRequest, SliceResultEntry> frozenCheckerSlices = new LinkedHashMap<>();
+            for (int i = 0; i < checkerRequests.size(); i++) {
+                frozenCheckerSlices.put(checkerRequests.get(i), allResults.get(cliCount + i));
+            }
+
+            List<CapabilityStatus> effectiveCaps = CheckerRunner.applyZeroTriggerCapabilities(
+                    sliceService.capabilityStatuses(), slicePrep, cliRequiredCaps);
+            boolean anyRequiredNotComplete = false;
+            for (CapabilityStatus cap : effectiveCaps) {
+                if (cap.required() && cap.assessment() != ComponentAssessment.COMPLETE) {
+                    anyRequiredNotComplete = true;
+                    break;
+                }
+            }
+            OverallAssessment depsAssessment = anyRequiredNotComplete
+                    ? OverallAssessment.INCOMPLETE
+                    : OverallAssessment.COMPLETE;
+            DependenciesSection depsSection = new DependenciesSection(depsAssessment, effectiveCaps);
+
+            Map<ScopeId, DependencyGraph> frozenGraphs = sliceService.materializedGraphsSnapshot();
+            FrozenDependencyBundle bundle = new FrozenDependencyBundle(
+                    runner,
+                    slicePrep,
+                    effectiveCaps,
+                    frozenGraphs,
+                    Collections.unmodifiableMap(frozenCheckerSlices));
+            return new DependencyOutcome(depsSection, cliSliceResults, bundle);
+        }
+    }
+
+    /**
+     * Live Phase 4 {@link CheckerAdapter}: executes all selected {@code effective_config.checker_ids}
+     * via {@link CheckerRunner} against {@link FrozenNativeFacts}, {@link ScopeReplayCoordinator},
+     * and the frozen dependency bundle without post-freeze slice or graph construction (§5, §8).
+     */
+    private static final class LivePhase4CheckerAdapter implements CheckerAdapter {
+
+        @Override
+        public List<CheckerResultEntry> execute(
+                RunSession session,
+                FrozenNativeFacts facts,
+                ScopeReplayCoordinator replayCoordinator,
+                DependencyOutcome dependencyOutcome) {
+            AnalysisConfig cfg = session.getEffectiveConfig();
+            List<String> selectedCheckerIds = cfg != null && cfg.checkerIds() != null
+                    ? cfg.checkerIds()
+                    : List.of();
+            if (selectedCheckerIds.isEmpty()) {
+                return List.of();
+            }
+
+            FrozenDependencyBundle bundle = dependencyOutcome != null
+                    && dependencyOutcome.sharedContext() instanceof FrozenDependencyBundle frozen
+                    ? frozen
+                    : new FrozenDependencyBundle(
+                            new CheckerRunner(),
+                            CheckerRunner.SliceCollectionResult.empty(),
+                            dependencyOutcome != null && dependencyOutcome.dependenciesSection() != null
+                                    ? dependencyOutcome.dependenciesSection().capabilities()
+                                    : List.of(),
+                            Map.of(),
+                            Map.of());
+
+            List<CheckerExecutionResult> results = bundle.runner().runCheckers(
+                    session,
+                    facts,
+                    bundle.effectiveCapabilities(),
+                    scopeId -> Optional.ofNullable(bundle.frozenGraphs().get(scopeId)),
+                    bundle.frozenCheckerSlices(),
+                    bundle.slicePrep(),
+                    selectedCheckerIds,
+                    replayCoordinator::replayAll);
+            List<CheckerResultEntry> entries = new ArrayList<>(results.size());
+            for (CheckerExecutionResult result : results) {
+                entries.add(result.toReportEntry());
+            }
+            return Collections.unmodifiableList(entries);
+        }
+    }
+
     /**
      * Phase 3b stub {@link DependencyAdapter}: marks all 6 capabilities {@code qualified = false} and
      * {@code NOT_EVALUATED}, returning {@code dependencies.assessment = COMPLETE} when neither
@@ -1092,7 +1277,7 @@ public final class WorkerRunner {
                 ScopeReplayCoordinator replayCoordinator,
                 DependencyOutcome dependencyOutcome) {
             List<String> selected = session.getEffectiveConfig().checkerIds();
-            if (selected == null || selected.isEmpty()) {
+            if (selected.isEmpty()) {
                 return List.of();
             }
             DiagnosticCollector diagnostics = session.getDiagnosticCollector();

@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_64-pe-msx64-v1",
+  "fixture_class": "helper_call_data",
+  "binary": "helper_call_data.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x140001576",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "forward_context_caller_to_callee_and_out_param",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x140001590",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "CONTEXT",
+        "function": "main",
+        "call_string_hex": []
+      },
+      "direction": "FORWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x140001590",
+        "0x140001544",
+        "0x140001555",
+        "0x14000155f",
+        "0x1400015a6",
+        "0x1400015ac"
+      ],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [
+        "NATIVE_CONTEXT_MERGED"
+      ],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    },
+    {
+      "case_id": "backward_context_from_combined",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x1400015ac",
+        "opcode": "INT_ADD"
+      },
+      "scope": {
+        "kind": "CONTEXT",
+        "function": "main",
+        "call_string_hex": []
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x1400015ac",
+        "0x1400015a6",
+        "0x1400015a3",
+        "0x14000155f",
+        "0x140001555",
+        "0x140001544",
+        "0x140001590"
+      ],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [
+        "NATIVE_CONTEXT_MERGED"
+      ],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    },
+    {
+      "case_id": "backward_function_scope_stops_at_call_boundary",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "main",
+        "instr_offset_hex": "0x1400015ac",
+        "opcode": "INT_ADD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "main"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x1400015ac",
+        "0x1400015a6",
+        "0x1400015a3",
+        "0x14000159e"
+      ],
+      "must_exclude_instrs": [
+        "0x140001544",
+        "0x140001555",
+        "0x14000155f"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    }
+  ]
+}

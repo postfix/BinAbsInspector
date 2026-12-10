@@ -14,6 +14,7 @@ import com.bai.contract.RuntimePins.Pin;
 import com.bai.contract.SliceSeedSelector.NativeOpSeed;
 import com.bai.contract.StatusEnums.ComponentAssessment;
 import com.bai.contract.StatusEnums.EntryMode;
+import com.bai.contract.StatusEnums.EvidenceKind;
 import com.bai.contract.StatusEnums.ExecutionOutcome;
 import com.bai.contract.StatusEnums.ExecutionReasonCode;
 import com.bai.contract.StatusEnums.NativeObligationId;
@@ -178,24 +179,24 @@ public class SupervisorE2ETest {
     }
 
     @Test
-    public void testAnalyzeRequestedCheckerAndSliceExitFourInPhase3b() throws Exception {
-        Path workRoot = tempFolder.newFolder("work-e2e-exit4").toPath();
+    public void testAnalyzeLiveBenignCheckerAndExplicitSliceExitZeroInPhase4() throws Exception {
+        Path workRoot = tempFolder.newFolder("work-e2e-phase4").toPath();
         SliceRequestSpec sliceReq = new SliceRequestSpec(
                 "slice-e2e-1",
                 new NativeOpSeed("ram", elfMainHex, 0),
-                SliceDirection.BACKWARD,
+                SliceDirection.FORWARD,
                 SliceRelations.DATA,
                 ScopeId.function(new FunctionId("ram", elfMainHex)),
                 1000);
         Path configPath = writeConfigFile(
-                "config-exit4.json",
+                "config-phase4.json",
                 ProfileManifest.PROFILE_ELF64,
                 elfMainHex,
-                EntryMode.GENERIC,
-                List.of("memory_corruption"),
+                EntryMode.C_MAIN,
+                List.of("benign_arithmetic_property"),
                 List.of(sliceReq),
                 true);
-        Path outputPath = tempFolder.getRoot().toPath().resolve("report-exit4.json");
+        Path outputPath = tempFolder.getRoot().toPath().resolve("report-phase4.json");
 
         CliProcessResult res = runBai(List.of(
                 "analyze",
@@ -205,19 +206,32 @@ public class SupervisorE2ETest {
                 "--work-root", workRoot.toString(),
                 "--runtime-pins", runtimePinsPath.toString()));
 
-        Assert.assertEquals("stderr: " + res.stderr(), 4, res.exitCode());
+        Assert.assertEquals("stderr: " + res.stderr(), 0, res.exitCode());
         AnalysisReport report = StrictJsonCodec.readValue(
                 Files.readString(outputPath, StandardCharsets.UTF_8), AnalysisReport.class);
         ContractValidator.validateAnalysisReport(report);
         Assert.assertEquals(ExecutionOutcome.SUCCESS, report.execution().outcome());
-        Assert.assertEquals(ExecutionReasonCode.INCOMPLETE_ASSESSMENT, report.execution().reasonCode());
-        Assert.assertEquals(OverallAssessment.INCOMPLETE, report.assessment());
+        Assert.assertEquals(ExecutionReasonCode.COMPLETED, report.execution().reasonCode());
+        Assert.assertEquals(OverallAssessment.COMPLETE, report.assessment());
+        Assert.assertEquals(OverallAssessment.COMPLETE, report.dependencies().assessment());
+
         Assert.assertEquals(1, report.checkers().size());
-        Assert.assertEquals(ComponentAssessment.NOT_EVALUATED, report.checkers().get(0).assessment());
-        Assert.assertEquals(1, report.slices().size());
-        Assert.assertEquals(ComponentAssessment.NOT_EVALUATED, report.slices().get(0).assessment());
+        Assert.assertEquals("benign_arithmetic_property", report.checkers().get(0).checkerId());
+        Assert.assertEquals(ComponentAssessment.COMPLETE, report.checkers().get(0).assessment());
+        Assert.assertFalse("Expected BENIGN_ARITH_CONST observation in live Phase 4 E2E",
+                report.checkers().get(0).observations().isEmpty());
+        Assert.assertTrue(report.checkers().get(0).observations().stream().anyMatch(
+                o -> o.evidenceKind() == EvidenceKind.OBSERVATION
+                        && o.canonicalEvidenceKey().contains("BENIGN_ARITH_CONST")));
+
+        Assert.assertEquals("Report slices[] must contain only explicit CLI slice_requests[]",
+                1, report.slices().size());
+        Assert.assertEquals("slice-e2e-1", report.slices().get(0).requestId());
+        Assert.assertEquals(ComponentAssessment.COMPLETE, report.slices().get(0).assessment());
+        Assert.assertFalse(report.slices().get(0).members().isEmpty());
 
         assertZeroStaleStagingDirs(workRoot);
+        assertContainerAbsent("bai-" + report.runId());
     }
 
     @Test

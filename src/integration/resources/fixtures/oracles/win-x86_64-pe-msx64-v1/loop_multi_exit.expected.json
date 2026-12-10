@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "profile_id": "win-x86_64-pe-msx64-v1",
+  "fixture_class": "loop_multi_exit",
+  "binary": "loop_multi_exit.exe",
+  "entry_function": "main",
+  "entry_offset_hex": "0x140001580",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "backward_loop_carried_acc_data",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "bounded_loop_early_exit",
+        "instr_offset_hex": "0x14000155e",
+        "opcode": "STORE"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "bounded_loop_early_exit"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x14000153b",
+        "0x140001542",
+        "0x140001559",
+        "0x14000155e",
+        "0x140001561"
+      ],
+      "must_exclude_instrs": [
+        "0x140001571"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "forward_early_break_control_multi_exit",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "bounded_loop_early_exit",
+        "instr_offset_hex": "0x140001551",
+        "opcode": "CBRANCH"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "bounded_loop_early_exit"
+      },
+      "direction": "FORWARD",
+      "relations": "CONTROL",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x140001551",
+        "0x140001559",
+        "0x14000155e",
+        "0x140001561",
+        "0x140001569"
+      ],
+      "must_exclude_instrs": [
+        "0x14000153b",
+        "0x14000156e"
+      ],
+      "must_include_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_exclude_edge_kinds": [
+        "DATA_REG",
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    }
+  ]
+}

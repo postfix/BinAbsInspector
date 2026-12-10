@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "profile_id": "linux-x86_64-elf-sysv-v1",
+  "fixture_class": "local_overlap_mem",
+  "binary": "local_overlap_mem.elf",
+  "entry_function": "main",
+  "entry_offset_hex": "0x401240",
+  "entry_mode": "C_MAIN",
+  "enable_z3": true,
+  "verify_benign_checker_invariance": false,
+  "cases": [
+    {
+      "case_id": "backward_known_union_byte_interval_overlap",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "known_overlap_ops",
+        "instr_offset_hex": "0x401165",
+        "opcode": "LOAD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "known_overlap_ops"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "COMPLETE",
+      "must_include_instrs": [
+        "0x401154",
+        "0x40115b",
+        "0x40115f",
+        "0x401165"
+      ],
+      "must_exclude_instrs": [
+        "0x40114f"
+      ],
+      "must_include_edge_kinds": [
+        "DATA_MEMORY_KNOWN"
+      ],
+      "must_exclude_edge_kinds": [
+        "DATA_MEMORY_MAY",
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [],
+      "expected_diagnostic_codes": []
+    },
+    {
+      "case_id": "backward_may_alias_incomplete",
+      "seed": {
+        "kind": "NATIVE_OP",
+        "function": "may_alias_ops",
+        "instr_offset_hex": "0x401232",
+        "opcode": "LOAD"
+      },
+      "scope": {
+        "kind": "FUNCTION",
+        "function": "may_alias_ops"
+      },
+      "direction": "BACKWARD",
+      "relations": "DATA",
+      "work_budget": 10000,
+      "expected_assessment": "INCOMPLETE",
+      "must_include_instrs": [
+        "0x4011ef",
+        "0x401210",
+        "0x40122d",
+        "0x401232"
+      ],
+      "must_exclude_instrs": [],
+      "must_include_edge_kinds": [
+        "DATA_MEMORY_MAY"
+      ],
+      "must_exclude_edge_kinds": [
+        "CONTROL_CFG"
+      ],
+      "must_include_origins": [
+        "NATIVE_CONTEXT_SENSITIVE"
+      ],
+      "must_exclude_origins": [],
+      "expected_qualifications": [
+        "INCOMPLETE_ALIAS"
+      ],
+      "expected_diagnostic_codes": [
+        "UNCERTAIN_MEMORY_ALIAS"
+      ]
+    }
+  ]
+}
