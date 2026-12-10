@@ -116,7 +116,10 @@ public class SupervisorE2ETest {
             String message = "bai doctor exited " + doctorRes.exitCode()
                     + " (podman/cgroups/image pin check failed).\nstdout:\n"
                     + doctorRes.stdout() + "\nstderr:\n" + doctorRes.stderr();
-            Assert.fail(message);
+            if (requireE2E) {
+                Assert.fail(message);
+            }
+            Assume.assumeTrue("Skipping SupervisorE2ETest because host containment prerequisites are absent: " + message, false);
         }
         DoctorReport doctorReport = StrictJsonCodec.readValue(doctorRes.stdout(), DoctorReport.class);
         Assert.assertTrue("bai doctor must report ok=true", doctorReport.ok());

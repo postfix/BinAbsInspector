@@ -53,7 +53,13 @@ Raw P-code and the qualified native abstract state are authoritative for machine
 
 Reproduce the upstream build and tests before modifying the engine. Record failures, not just successful tests. Pin a tested JDK, Ghidra, Gradle and matching Z3 Java/native combination, including dependency hashes and build instructions. Produce an SBOM and review GPLv3 distribution obligations. Modernize dependencies only with regression evidence. No automatic downloads during analysis.
 
-Initial qualification target: Linux x86-64 host; little-endian x86-64 ELF target; System V AMD64 ABI; headless local static analysis. This is a candidate support profile, not an assertion of existing compatibility. Retain upstream x86, ARMv7 and AArch64 test inventory; additional host/format/ISA/ABI tuples become supported only after qualification. Record Ghidra language/compiler specification, import/analyzer settings and build digest in the profile manifest.
+Qualified v1 support covers three static analysis profiles executed on Linux x86-64 hosts inside rootless Podman with pinned Ghidra `12.2_PUBLIC_20261016`, Temurin OpenJDK `25` (`25.0.5.1+2-LTS`), Gradle `9.2.0` and Z3 `4.8.15`:
+
+- `linux-x86_64-elf-sysv-v1` — Linux x86-64 little-endian ELF (`x86:LE:64:default`, `gcc` / System V AMD64 ABI)
+- `win-x86_64-pe-msx64-v1` — Windows x86-64 little-endian PE (`x86:LE:64:default`, `windows` / Microsoft x64 ABI)
+- `win-x86_32-pe-x86-v1` — Windows x86-32 little-endian PE (`x86:LE:32:default`, `windows` / `cdecl`, `stdcall`, `fastcall`, `thiscall`)
+
+Upstream x86, ARMv7 and AArch64 engine tests are retained in the repository inventory; additional host/format/ISA/ABI tuples become supported only after independent qualification. Each profile manifest records exact Ghidra language/compiler specifications, import/analyzer settings, resource budgets and SHA-256 manifest pins verified at container startup.
 
 Every run analyzes one immutable staged artifact and one explicit entry under declared entry-state assumptions. An unspecified initial value is not implicitly zero or known-clean. Imported structure is distinct from assessed reachable behavior. Missing or invalid entry is rejected. No whole-binary or all-execution coverage claim follows from one entry.
 
@@ -235,10 +241,16 @@ Implementation order: baseline -> shared identities and status contracts -> nati
 
 Report improvements as correctness fixed, coverage added, precision improved, limitation exposed or still open. Require expected state/relationship results for positive coverage tests; logging an unknown alone cannot close a requirement. Measure completed and incomplete runs, wall time, peak RSS, workspace, coverage and correctness together. Do not drop failures from benchmarks or impose an arbitrary performance target before reproducing the baseline. Finite tests provide qualified evidence, not universal soundness or accuracy.
 
-## 10. Boundaries and source references
+## 10. Boundaries and qualification profiles
 
-Deferred unless separately qualified: additional host/ISA/ABI/format combinations, packed/self-modifying code, arbitrary dynamic loading, unresolved callbacks, exceptions/unwind, threads/signals, unqualified FP/vector/user operations, exact unrecovered stack subobjects, unrestricted whole-program slicing, persistence, alternative abstract domains and GUI redesign. Retain upstream support where tested. Never advertise unsupported behavior as covered.
+Qualified v1 profiles (static analysis on Linux x86-64 host in rootless Podman with Ghidra `12.2_PUBLIC_20261016` / OpenJDK `25` / Z3 `4.8.15`):
 
-Source evidence (inspect pinned revision when implementing): [solver graph classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/solver), [abstract state and context classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/env), [Java checker classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/checkers), [Ghidra Raw P-code reference](https://ghidra.re/ghidra_docs/languages/html/pcoderef.html), [GraphAlgorithms](https://ghidra.re/ghidra_docs/api/ghidra/graph/GraphAlgorithms.html), [DecompilerUtils](https://ghidra.re/ghidra_docs/api/ghidra/app/decompiler/component/DecompilerUtils.html). API availability and behavior must be confirmed against the selected Ghidra build.
+- `linux-x86_64-elf-sysv-v1` — Linux x86-64 ELF, System V AMD64 ABI (`x86:LE:64:default` / `gcc`)
+- `win-x86_64-pe-msx64-v1` — Windows x86-64 PE, Microsoft x64 ABI (`x86:LE:64:default` / `windows`)
+- `win-x86_32-pe-x86-v1` — Windows x86-32 PE, x86 `cdecl`/`stdcall`/`fastcall`/`thiscall` (`x86:LE:32:default` / `windows`)
 
-No implementation or runtime benchmark is claimed by this specification. The unresolved engineering gates are build/toolchain reproduction, semantic and slice qualification, measured resource limits and distribution approval.
+Deferred unless separately qualified: additional host/ISA/ABI/format combinations (including ELF x86-32, ARMv7 and AArch64 beyond upstream test inventory), packed/self-modifying code, arbitrary dynamic loading, unresolved callbacks, exceptions/unwind, threads/signals, unqualified FP/vector/user operations, exact unrecovered stack subobjects, unrestricted whole-program slicing, persistence, alternative abstract domains and GUI redesign. Retain upstream support where tested. Never advertise unsupported behavior as covered.
+
+Source evidence (inspect pinned revision when implementing): [solver graph classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/solver), [abstract state and context classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/env), [Java checker classes](https://github.com/KeenSecurityLab/BinAbsInspector/tree/658b41389b2fc16c2fcd4bfc5610f6c26d31ca6f/src/main/java/com/bai/checkers), [Ghidra Raw P-code reference](https://ghidra.re/ghidra_docs/languages/html/pcoderef.html), [GraphAlgorithms](https://ghidra.re/ghidra_docs/api/ghidra/graph/GraphAlgorithms.html), [DecompilerUtils](https://ghidra.re/ghidra_docs/api/ghidra/app/decompiler/component/DecompilerUtils.html).
+
+This specification covers the implemented v1 CLI/container/engine architecture (`contract/`, `supervisor/`, `com.bai.worker`, `com.bai.dep`, strict checkers, and SBOM/licensing posture in [SBOM-and-licensing.md](SBOM-and-licensing.md)); final Gate G4 qualification measurements belong in the qualification report once recorded.
