@@ -172,6 +172,17 @@ if (ghidraInstallDir) {
 		dependsOn tasks.named('verifyLocalLibChecksums')
 	}
 
+	tasks.register('compileWorkerScripts', JavaCompile) {
+		group = 'build'
+		description = 'Compiles worker_scripts/*.java against main compileClasspath and output into build/classes/workerScripts.'
+		dependsOn tasks.named('classes')
+		source = fileTree('worker_scripts') {
+			include '**/*.java'
+		}
+		classpath = sourceSets.main.compileClasspath + sourceSets.main.output
+		destinationDirectory = layout.buildDirectory.dir('classes/workerScripts')
+	}
+
 	tasks.withType(JavaCompile).configureEach {
 		options.encoding = 'UTF-8'
 		options.compilerArgs.add('-Xlint:unchecked')
@@ -280,7 +291,7 @@ if (ghidraInstallDir) {
 	}
 }
 else {
-	['test', 'testAssertionsOff', 'integrationTest', 'integrationTestAssertionsOff', 'buildExtension', 'javadoc', 'generateSbom'].each { taskName ->
+	['test', 'testAssertionsOff', 'integrationTest', 'integrationTestAssertionsOff', 'buildExtension', 'compileWorkerScripts', 'javadoc', 'generateSbom'].each { taskName ->
 		tasks.register(taskName) {
 			doLast {
 				throw new GradleException("GHIDRA_INSTALL_DIR is required to run root task ':${taskName}'")

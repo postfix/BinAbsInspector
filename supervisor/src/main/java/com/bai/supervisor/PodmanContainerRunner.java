@@ -39,7 +39,7 @@ public final class PodmanContainerRunner {
 
     public static final int RING_BUFFER_BYTES = 256 * 1024;
     public static final long DEFAULT_POLL_INTERVAL_MS = 250L;
-    private static final long CONTROL_CMD_TIMEOUT_MS = 5000L;
+    private static final long CONTROL_CMD_TIMEOUT_MS = 15000L;
 
     /**
      * Result of a short-lived host/Podman control command.
@@ -565,7 +565,7 @@ public final class PodmanContainerRunner {
                             supervisorDiags,
                             true);
                 }
-                if (!prescriptStarted && isAutoImporterCorruptInput(stderrText)) {
+                if (!prescriptStarted && isAutoImporterCorruptInput(stderrText + "\n" + stdoutText)) {
                     supervisorDiags.add(ReportPublisher.supervisorDiagnostic(
                             DiagnosticCode.INPUT_VALIDATION_FAILED,
                             DiagnosticSeverity.ERROR,
@@ -592,6 +592,22 @@ public final class PodmanContainerRunner {
             }
             case NORMAL_EXIT -> {
                 Path candidatePath = workDir.resolve("candidate.json");
+                boolean prescriptStarted = Files.exists(workDir.resolve(".prescript-started"));
+                if (!prescriptStarted
+                        && !Files.exists(candidatePath)
+                        && !oomOccurred
+                        && isAutoImporterCorruptInput(stderrText + "\n" + stdoutText)) {
+                    supervisorDiags.add(ReportPublisher.supervisorDiagnostic(
+                            DiagnosticCode.INPUT_VALIDATION_FAILED,
+                            DiagnosticSeverity.ERROR,
+                            "Ghidra AutoImporter rejected corrupt/unrecognized input before pre-analysis"));
+                    return new ContainerRunOutcome(
+                            null,
+                            new ExecutionSummary(ExecutionOutcome.FAILED, ExecutionReasonCode.INVALID_INPUT),
+                            resources,
+                            supervisorDiags,
+                            false);
+                }
                 WorkerCandidate candidate;
                 try {
                     candidate = reportPublisher.readAndValidateCandidate(candidatePath, maxReportBytes);
@@ -726,6 +742,8 @@ public final class PodmanContainerRunner {
                 || lower.contains("failed to import")
                 || lower.contains("no loader")
                 || lower.contains("no suitable loader")
+                || lower.contains("no load spec found")
+                || lower.contains("import failed for file")
                 || lower.contains("filenotloadedexception")
                 || lower.contains("unsupported file format")
                 || lower.contains("corrupt")

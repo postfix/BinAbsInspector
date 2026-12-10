@@ -1482,6 +1482,40 @@ public class SupervisorFailureInjectionTest {
                 ExecutionReasonCode.WORKER_CRASHED,
                 StrictJsonCodec.readValue(Files.readString(outPostPrescript), AnalysisReport.class)
                         .execution().reasonCode());
+
+        // 4. Exit 0 + .prescript-started absent + missing candidate.json + Ghidra 12.2 stdout import failure -> exit 2 INVALID_INPUT
+        FakeExecutor ghidra12ZeroExitCorrupt = new FakeExecutor(
+                okPreflightHandler(),
+                cmd -> new FakeContainerProcess(
+                        0,
+                        "INFO  No load spec found for import file: target.bin (ProgramLoader)\n"
+                                + "ERROR REPORT: Import failed for file: file:///run/input/target.bin (HeadlessAnalyzer)\n",
+                        ""));
+        Path outZeroCorrupt = temp.getRoot().toPath().resolve("out-zero-corrupt.json");
+        Assert.assertEquals(2, buildAnalyze(ghidra12ZeroExitCorrupt, cgroup).execute(
+                new AnalyzeCommand.AnalyzeRequest(inputBin, configFile, outZeroCorrupt, workRoot, pinsPath),
+                Map.of(),
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream())));
+        Assert.assertEquals(
+                ExecutionReasonCode.INVALID_INPUT,
+                StrictJsonCodec.readValue(Files.readString(outZeroCorrupt), AnalysisReport.class)
+                        .execution().reasonCode());
+
+        // 5. Exit 0 + .prescript-started absent + missing candidate.json + generic stdout (no corrupt-input evidence) -> exit 5 MALFORMED_CANDIDATE
+        FakeExecutor zeroExitGenericMissing = new FakeExecutor(
+                okPreflightHandler(),
+                cmd -> new FakeContainerProcess(0, "INFO Headless startup complete\n", ""));
+        Path outZeroMissing = temp.getRoot().toPath().resolve("out-zero-missing.json");
+        Assert.assertEquals(5, buildAnalyze(zeroExitGenericMissing, cgroup).execute(
+                new AnalyzeCommand.AnalyzeRequest(inputBin, configFile, outZeroMissing, workRoot, pinsPath),
+                Map.of(),
+                new PrintStream(new ByteArrayOutputStream()),
+                new PrintStream(new ByteArrayOutputStream())));
+        Assert.assertEquals(
+                ExecutionReasonCode.MALFORMED_CANDIDATE,
+                StrictJsonCodec.readValue(Files.readString(outZeroMissing), AnalysisReport.class)
+                        .execution().reasonCode());
     }
 
     @Test

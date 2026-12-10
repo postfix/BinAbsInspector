@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+# Host CLI launcher for BinAbsInspector Supervisor (com.bai.supervisor.BaiCli).
+# Resolves BAI_HOME via readlink -f / script parent directory, selects JAVA_HOME or PATH java,
+# and preserves runtime-pins precedence (--runtime-pins -> BAI_RUNTIME_PINS -> $BAI_HOME/conf/runtime-pins.json).
+set -eu
+
+if [ -z "${BAI_HOME:-}" ]; then
+    SCRIPT_FILE="$0"
+    if command -v readlink >/dev/null 2>&1; then
+        RESOLVED_SCRIPT=$(readlink -f "$SCRIPT_FILE" 2>/dev/null || printf '%s' "$SCRIPT_FILE")
+    else
+        RESOLVED_SCRIPT="$SCRIPT_FILE"
+    fi
+    SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$RESOLVED_SCRIPT")" && pwd)
+    BAI_HOME=$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd)
+fi
+export BAI_HOME
+
+if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/java" ]; then
+    JAVA_BIN="${JAVA_HOME}/bin/java"
+elif command -v java >/dev/null 2>&1; then
+    JAVA_BIN="java"
+else
+    printf 'bai: java executable not found; set JAVA_HOME or add java to PATH\n' >&2
+    exit 1
+fi
+
+exec "${JAVA_BIN}" -cp "${BAI_HOME}/lib/*" com.bai.supervisor.BaiCli "$@"

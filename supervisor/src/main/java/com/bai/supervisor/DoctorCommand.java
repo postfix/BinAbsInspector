@@ -36,7 +36,7 @@ public final class DoctorCommand {
 
     private static final long PROBE_TIMEOUT_MS = 15000L;
     private static final long PROBE_POLL_MS = 25L;
-    private static final long CONTROL_TIMEOUT_MS = 5000L;
+    private static final long CONTROL_TIMEOUT_MS = 15000L;
 
     private final CommandExecutor executor;
     private final CgroupMetricsReader cgroupReader;

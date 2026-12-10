@@ -1,4 +1,5 @@
-/bin/
+/bin/*
+!/bin/bai
 build/
 dist/
 .gradle

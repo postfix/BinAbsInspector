@@ -52,7 +52,7 @@ public final class AnalyzeCommand {
 
     public static final int MAX_STDOUT_STATUS_BYTES = 4096;
     private static final long MAX_CONFIG_FILE_BYTES = 4L * 1024L * 1024L;
-    private static final long CONTROL_TIMEOUT_MS = 5000L;
+    private static final long CONTROL_TIMEOUT_MS = 15000L;
 
     /**
      * Parsed arguments for {@code bai analyze}.
