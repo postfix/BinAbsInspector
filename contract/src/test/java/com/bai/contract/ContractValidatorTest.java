@@ -249,7 +249,8 @@ public class ContractValidatorTest {
                 "cwe732",
                 "benign_arithmetic_property");
 
-        Assert.assertEquals(3, ProfileManifest.embeddedProfileIds().size());
+        Assert.assertEquals(4, ProfileManifest.embeddedProfileIds().size());
+        Assert.assertEquals(ProfileManifest.PROFILE_DARWIN_ARM64, ProfileManifest.embeddedProfileIds().get(0));
         for (String profileId : ProfileManifest.embeddedProfileIds()) {
             byte[] rawBytes = ProfileManifest.embeddedManifestBytes(profileId);
             String rawJson = new String(rawBytes, StandardCharsets.UTF_8);
@@ -266,6 +267,15 @@ public class ContractValidatorTest {
             Assert.assertTrue(sha.matches("^[0-9a-f]{64}$"));
             Assert.assertEquals(sha, StrictJsonCodec.sha256Hex(rawBytes));
         }
+
+        ProfileManifest darwin = ProfileManifest.loadEmbedded(ProfileManifest.PROFILE_DARWIN_ARM64);
+        Assert.assertEquals("MACHO64", darwin.targetFormat());
+        Assert.assertEquals("Mac OS X Mach-O", darwin.ghidraLoader());
+        Assert.assertEquals("AARCH64:LE:64:AppleSilicon", darwin.ghidraLanguage());
+        Assert.assertEquals("default", darwin.ghidraCspec());
+        Assert.assertEquals(8, darwin.pointerBytes());
+        Assert.assertTrue(darwin.analyzersEnabled().contains("Mach-O Function Starts"));
+        Assert.assertTrue(darwin.analyzersDisabled().isEmpty());
 
         ProfileManifest elf = ProfileManifest.loadEmbedded(ProfileManifest.PROFILE_ELF64);
         Assert.assertEquals(8, elf.pointerBytes());

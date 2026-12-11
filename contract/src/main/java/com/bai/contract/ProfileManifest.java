@@ -27,11 +27,13 @@ public record ProfileManifest(
         @JsonProperty("ceilings") BudgetBundle ceilings,
         @JsonProperty("registered_checker_ids") List<String> registeredCheckerIds) {
 
+    public static final String PROFILE_DARWIN_ARM64 = "darwin-arm64-macho-v1";
     public static final String PROFILE_ELF64 = "linux-x86_64-elf-sysv-v1";
     public static final String PROFILE_PE32 = "win-x86_32-pe-x86-v1";
     public static final String PROFILE_PE64 = "win-x86_64-pe-msx64-v1";
 
     private static final List<String> EMBEDDED_IDS = List.of(
+            PROFILE_DARWIN_ARM64,
             PROFILE_ELF64,
             PROFILE_PE32,
             PROFILE_PE64

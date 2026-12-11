@@ -109,7 +109,7 @@ public class SupervisorE2ETest {
                 0,
                 versionRes.exitCode());
         VersionReport versionReport = StrictJsonCodec.readValue(versionRes.stdout(), VersionReport.class);
-        Assert.assertEquals(3, versionReport.profiles().size());
+        Assert.assertEquals(4, versionReport.profiles().size());
 
         CliProcessResult doctorRes = runBai(List.of("doctor", "--runtime-pins", runtimePinsPath.toString()));
         if (doctorRes.exitCode() != 0) {

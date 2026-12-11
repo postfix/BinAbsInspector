@@ -235,7 +235,7 @@ public class SupervisorUnitTest {
         Path pinsFile = temp.newFile("pins-extra.json").toPath();
         VersionCommand.main(new String[] {"--generate-runtime-pins", TEST_IMAGE_REF, pinsFile.toString()});
         RuntimePins loaded = VersionCommand.loadAndValidateRuntimePins(pinsFile);
-        Assert.assertEquals(3, loaded.pins().size());
+        Assert.assertEquals(4, loaded.pins().size());
 
         // Invalid manifest_sha256 format -> rejected
         String badShaJson = StrictJsonCodec.writeCompactJson(new RuntimePins(1, List.of(

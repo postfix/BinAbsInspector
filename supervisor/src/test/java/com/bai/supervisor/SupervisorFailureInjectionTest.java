@@ -317,10 +317,11 @@ public class SupervisorFailureInjectionTest {
                 outBuf.toString(StandardCharsets.UTF_8), VersionReport.class);
         Assert.assertEquals(1, report.schemaVersion());
         Assert.assertEquals("1.2.3-test", report.engineRevision());
-        Assert.assertEquals(3, report.profiles().size());
-        Assert.assertEquals(ProfileManifest.PROFILE_ELF64, report.profiles().get(0).profileId());
-        Assert.assertEquals(ProfileManifest.PROFILE_PE32, report.profiles().get(1).profileId());
-        Assert.assertEquals(ProfileManifest.PROFILE_PE64, report.profiles().get(2).profileId());
+        Assert.assertEquals(4, report.profiles().size());
+        Assert.assertEquals(ProfileManifest.PROFILE_DARWIN_ARM64, report.profiles().get(0).profileId());
+        Assert.assertEquals(ProfileManifest.PROFILE_ELF64, report.profiles().get(1).profileId());
+        Assert.assertEquals(ProfileManifest.PROFILE_PE32, report.profiles().get(2).profileId());
+        Assert.assertEquals(ProfileManifest.PROFILE_PE64, report.profiles().get(3).profileId());
 
         // BAI_HOME fallback precedence
         outBuf.reset();
@@ -432,7 +433,7 @@ public class SupervisorFailureInjectionTest {
         Assert.assertTrue(report.selinuxEnforcing());
         Assert.assertTrue(report.ulimitFsizeOk());
         Assert.assertTrue(report.memoryPeakReadable());
-        Assert.assertEquals(3, report.profileImages().size());
+        Assert.assertEquals(4, report.profileImages().size());
         Assert.assertTrue(report.diagnostics().isEmpty());
 
         // memory.oom.group == 1 -> non-fatal WARNING, exit 0!

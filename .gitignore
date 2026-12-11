@@ -12,6 +12,8 @@ dist/
 ghidra_test/
 *.sh
 !src/integration/resources/fixtures/build_fixtures.sh
+!src/integration/resources/fixtures/build_macos_fixtures.sh
+!src/integration/resources/android-fixtures/build_android_fixtures.sh
 !container/*.sh
 gradle.properties
 .editorconfig

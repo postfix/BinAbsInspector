@@ -1,0 +1,34 @@
+# Digest-pinned Linux x86-64 cross-compiler fixture builder for Gate M0-M3 (darwin-arm64-macho-v1).
+# Uses pinned Debian + pinned Zig 0.14.0 + python3 with zero Apple SDK redistribution.
+# Build: podman build -f container/Dockerfile.macos-fixtures -t localhost/bai-macos-fixtures:v1 .
+# Run:   podman run --rm -v "$(pwd)/build/fixtures/darwin-arm64-macho-v1:/out:Z" localhost/bai-macos-fixtures:v1
+FROM docker.io/library/debian@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        coreutils \
+        curl \
+        python3 \
+        xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG ZIG_VERSION=0.14.0
+ARG ZIG_URL=https://ziglang.org/download/0.14.0/zig-linux-x86_64-0.14.0.tar.xz
+ARG ZIG_SHA256=473ec26806133cf4d1918caf1a410f8403a13d979726a9045b421b685031a982
+RUN curl -fsSL -o /opt/zig.tar.xz "${ZIG_URL}" \
+    && echo "${ZIG_SHA256}  /opt/zig.tar.xz" | sha256sum -c - \
+    && mkdir -p /opt/zig \
+    && tar -xJf /opt/zig.tar.xz -C /opt/zig --strip-components=1 \
+    && rm -f /opt/zig.tar.xz \
+    && ln -s /opt/zig/zig /usr/local/bin/zig \
+    && zig version \
+    && python3 --version
+
+COPY src/integration/resources/fixtures /src
+RUN chmod 0755 /src/build_macos_fixtures.sh
+
+ENV SRC_DIR=/src
+ENV OUT_DIR=/out
+WORKDIR /src
+ENTRYPOINT ["/src/build_macos_fixtures.sh"]

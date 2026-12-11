@@ -111,6 +111,7 @@ tasks.register('cliDist') {
     def distDirProvider = layout.buildDirectory.dir('cliDist')
     inputs.file(supervisorJarFile)
     inputs.files(runtimeJars)
+    inputs.file(defaultGeneratedPins).optional()
     outputs.dir(distDirProvider)
     doLast {
         def distDir = distDirProvider.get().asFile
@@ -135,9 +136,12 @@ tasks.register('cliDist') {
         }
 
         def generatedPins = defaultGeneratedPins.get().asFile
+        def distPins = new File(confDir, 'runtime-pins.json')
         if (generatedPins.isFile()) {
-            Files.copy(generatedPins.toPath(), new File(confDir, 'runtime-pins.json').toPath(),
+            Files.copy(generatedPins.toPath(), distPins.toPath(),
                     StandardCopyOption.REPLACE_EXISTING)
+        } else {
+            Files.deleteIfExists(distPins.toPath())
         }
 
         def baiScript = new File(binDir, 'bai')
