@@ -1,0 +1,57 @@
+# Non-shipped, digest-pinned Android qualification fixture builder (Phase A0 / E1).
+# Compiles Java, C (arm64-v8a & armeabi-v7a), AXML manifests/resources, and multi-DEX APKs
+# from src/integration/resources/android-fixtures/ into /out with deterministic SHA256SUMS.
+FROM docker.io/library/eclipse-temurin@sha256:acc4d8b32758e9f7d0b00de5ac67a44d84681a4e771f2e7b4519f6d35446614d
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        coreutils \
+        curl \
+        python3 \
+        unzip \
+        zip \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG BUILD_TOOLS_VERSION=35.0.1
+ARG BUILD_TOOLS_URL=https://dl.google.com/android/repository/build-tools_r35.0.1_linux.zip
+ARG BUILD_TOOLS_SHA256=5993499f3229a021b89f87088c57242aeefaa62316bf3d69da7de40bfd5350f1
+RUN curl -fsSL -o /tmp/build-tools.zip "${BUILD_TOOLS_URL}" \
+    && echo "${BUILD_TOOLS_SHA256}  /tmp/build-tools.zip" | sha256sum -c - \
+    && mkdir -p /tmp/bt-unpack /opt/android-sdk/build-tools \
+    && unzip -q -d /tmp/bt-unpack /tmp/build-tools.zip \
+    && rm -f /tmp/build-tools.zip \
+    && mv /tmp/bt-unpack/android-* "/opt/android-sdk/build-tools/${BUILD_TOOLS_VERSION}" \
+    && rmdir /tmp/bt-unpack
+
+ARG PLATFORM_35_URL=https://dl.google.com/android/repository/platform-35_r02.zip
+ARG PLATFORM_35_SHA256=0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0
+ARG ANDROID_JAR_SHA256=4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b
+RUN curl -fsSL -o /tmp/platform-35.zip "${PLATFORM_35_URL}" \
+    && echo "${PLATFORM_35_SHA256}  /tmp/platform-35.zip" | sha256sum -c - \
+    && mkdir -p /opt/android-sdk/platforms \
+    && unzip -q -d /opt/android-sdk/platforms /tmp/platform-35.zip \
+    && rm -f /tmp/platform-35.zip \
+    && echo "${ANDROID_JAR_SHA256}  /opt/android-sdk/platforms/android-35/android.jar" | sha256sum -c -
+
+ARG NDK_VERSION=r27c
+ARG NDK_URL=https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+ARG NDK_SHA256=59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
+RUN curl -fsSL -o /tmp/ndk.zip "${NDK_URL}" \
+    && echo "${NDK_SHA256}  /tmp/ndk.zip" | sha256sum -c - \
+    && mkdir -p /tmp/ndk-unpack /opt/android-ndk \
+    && unzip -q -d /tmp/ndk-unpack /tmp/ndk.zip \
+    && rm -f /tmp/ndk.zip \
+    && mv /tmp/ndk-unpack/android-ndk-* "/opt/android-ndk/${NDK_VERSION}" \
+    && rmdir /tmp/ndk-unpack
+
+ENV ANDROID_HOME="/opt/android-sdk"
+ENV ANDROID_NDK_HOME="/opt/android-ndk/r27c"
+ENV ANDROID_JAR="/opt/android-sdk/platforms/android-35/android.jar"
+ENV PATH="/opt/android-sdk/build-tools/35.0.1:/opt/android-ndk/r27c/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
+
+COPY src/integration/resources/android-fixtures /src
+RUN chmod +x /src/build_android_fixtures.sh
+
+WORKDIR /src
+ENTRYPOINT ["/src/build_android_fixtures.sh"]

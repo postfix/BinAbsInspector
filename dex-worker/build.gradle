@@ -1,0 +1,221 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+plugins {
+    id 'java'
+    id 'jacoco'
+    id 'net.ltgt.errorprone'
+    id 'org.cyclonedx.bom'
+}
+
+group = 'com.bai'
+version = '1.0.0-SNAPSHOT'
+
+repositories {
+    google()
+    mavenCentral()
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+configurations.configureEach {
+    resolutionStrategy {
+        eachDependency { details ->
+            if (details.requested.group == 'org.ow2.asm' && details.requested.name.startsWith('asm')) {
+                details.useVersion('9.8')
+                details.because('OpenJDK 25 classfile v69 support')
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation project(':contract')
+    implementation 'com.google.errorprone:error_prone_annotations:2.53.0'
+
+    implementation 'com.android.tools.apkparser:apkanalyzer:31.7.3'
+    implementation 'com.android.tools.apkparser:binary-resources:31.7.3'
+    implementation 'com.android.tools.smali:smali-dexlib2:3.0.8'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+
+    implementation 'org.soot-oss:sootup.core:2.0.0'
+    implementation 'org.soot-oss:sootup.java.core:2.0.0'
+    implementation 'org.soot-oss:sootup.java.bytecode.frontend:2.0.0'
+    implementation 'org.soot-oss:sootup.apk.frontend:2.0.0'
+    implementation 'org.soot-oss:sootup.callgraph:2.0.0'
+
+    constraints {
+        ['asm', 'asm-commons', 'asm-tree', 'asm-util', 'asm-analysis'].each { mod ->
+            implementation("org.ow2.asm:${mod}:9.8") {
+                because('OpenJDK 25 classfile v69 support')
+            }
+        }
+    }
+
+    errorprone 'com.google.errorprone:error_prone_core:2.53.0'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll(['-Xlint:unchecked', '-Xlint:deprecation'])
+}
+
+def sha256OfFile = { File f ->
+    def md = MessageDigest.getInstance('SHA-256')
+    f.withInputStream { is ->
+        byte[] buf = new byte[16384]
+        int n
+        while ((n = is.read(buf)) != -1) {
+            md.update(buf, 0, n)
+        }
+    }
+    return md.digest().collect { String.format('%02x', it) }.join()
+}
+
+def verifySha256 = { File f, String expectedSha256, String label ->
+    if (!f.isFile()) {
+        throw new GradleException("Missing ${label}: ${f.absolutePath}")
+    }
+    def got = sha256OfFile(f)
+    if (got != expectedSha256) {
+        throw new GradleException("SHA-256 mismatch for ${label} (${f.absolutePath}): expected ${expectedSha256}, got ${got}")
+    }
+}
+
+def aospStubsJarProp = project.providers.gradleProperty('aospStubsJar')
+def androidFixturesDirProp = project.providers.gradleProperty('androidFixturesDir')
+def defaultAospStubsFile = rootProject.file('build/aosp-stubs/android-stubs-aosp.jar')
+
+tasks.register('prepareAospStubs') {
+    group = 'verification'
+    description = 'Provisions SHA-256-verified AOSP API-35 public stubs into build/aosp-stubs/android-stubs-aosp.jar.'
+    def platform35Url = 'https://dl.google.com/android/repository/platform-35_r02.zip'
+    def platform35ZipSha256 = '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0'
+    def aospStubsEntry = 'android-35/android.jar'
+    def aospStubsSha256 = '4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b'
+    def tempZipFile = layout.buildDirectory.file('tmp/platform-35_r02.zip')
+
+    doLast {
+        defaultAospStubsFile.parentFile.mkdirs()
+        if (aospStubsJarProp.isPresent() && !aospStubsJarProp.get().trim().isEmpty()) {
+            def supplied = rootProject.file(aospStubsJarProp.get().trim())
+            verifySha256(supplied, aospStubsSha256, 'supplied AOSP stubs JAR')
+            if (supplied.canonicalFile != defaultAospStubsFile.canonicalFile) {
+                Files.copy(supplied.toPath(), defaultAospStubsFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            return
+        }
+
+        if (defaultAospStubsFile.isFile() && sha256OfFile(defaultAospStubsFile) == aospStubsSha256) {
+            return
+        }
+
+        def zipTarget = tempZipFile.get().asFile
+        zipTarget.parentFile.mkdirs()
+        try {
+            URI.create(platform35Url).toURL().openStream().withCloseable { input ->
+                Files.copy(input, zipTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            verifySha256(zipTarget, platform35ZipSha256, 'platform-35_r02.zip')
+            def zf = new ZipFile(zipTarget)
+            try {
+                def entry = zf.getEntry(aospStubsEntry)
+                if (entry == null) {
+                    throw new GradleException("Missing entry '${aospStubsEntry}' in ${zipTarget.absolutePath}")
+                }
+                zf.getInputStream(entry).withCloseable { entryIn ->
+                    Files.copy(entryIn, defaultAospStubsFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                zf.close()
+            }
+            verifySha256(defaultAospStubsFile, aospStubsSha256, 'extracted android-stubs-aosp.jar')
+        } finally {
+            zipTarget.delete()
+        }
+    }
+}
+
+def configureDexWorkerTestTask = { Test t, boolean assertionsEnabled ->
+    t.useJUnit()
+    t.enableAssertions = assertionsEnabled
+    t.maxHeapSize = '2G'
+    t.testLogging {
+        events 'passed', 'skipped', 'failed'
+        showExceptions = true
+        exceptionFormat = 'full'
+        showCauses = true
+        showStackTraces = true
+        showStandardStreams = false
+    }
+    def stubsPath = (aospStubsJarProp.isPresent() && !aospStubsJarProp.get().trim().isEmpty())
+            ? rootProject.file(aospStubsJarProp.get().trim()).absolutePath
+            : defaultAospStubsFile.absolutePath
+    t.systemProperty 'bai.aosp.stubs.jar', stubsPath
+    if (androidFixturesDirProp.isPresent() && !androidFixturesDirProp.get().trim().isEmpty()) {
+        t.systemProperty 'bai.android.fixtures.dir',
+                rootProject.file(androidFixturesDirProp.get().trim()).canonicalPath
+    }
+}
+
+tasks.named('test', Test) { Test t ->
+    configureDexWorkerTestTask(t, true)
+    finalizedBy tasks.named('jacocoTestReport')
+}
+
+tasks.register('testAssertionsOff', Test) { Test t ->
+    group = 'verification'
+    description = 'Runs :dex-worker unit tests with Java assertions disabled (-da).'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    configureDexWorkerTestTask(t, false)
+}
+
+tasks.named('jacocoTestReport', JacocoReport) {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+tasks.register('generateSbom') {
+    group = 'verification'
+    description = 'Generates the CycloneDX SBOM for :dex-worker.'
+    dependsOn tasks.matching { it.name == 'cyclonedxBom' || it.name == 'cyclonedxDirectBom' }
+}
+
+tasks.register('dexWorkerDist') {
+    group = 'distribution'
+    description = 'Assembles build/dexWorkerDist/lib/ containing :dex-worker and its runtime dependencies.'
+    dependsOn tasks.named('jar')
+    def workerJarFile = tasks.named('jar').flatMap { it.archiveFile }
+    def runtimeJars = configurations.runtimeClasspath
+    def distDirProvider = layout.buildDirectory.dir('dexWorkerDist')
+    inputs.file(workerJarFile)
+    inputs.files(runtimeJars)
+    outputs.dir(distDirProvider)
+    doLast {
+        def distDir = distDirProvider.get().asFile
+        def libDir = new File(distDir, 'lib')
+        if (libDir.exists()) {
+            libDir.listFiles()?.each { it.delete() }
+        }
+        libDir.mkdirs()
+
+        def mainJar = workerJarFile.get().asFile
+        Files.copy(mainJar.toPath(), new File(libDir, mainJar.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        runtimeJars.files.each { jarFile ->
+            if (jarFile.isFile()) {
+                Files.copy(jarFile.toPath(), new File(libDir, jarFile.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+}

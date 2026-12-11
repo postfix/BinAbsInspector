@@ -55,6 +55,7 @@ COPY gradle ./gradle
 COPY gradlew ./
 COPY contract ./contract
 COPY supervisor ./supervisor
+COPY dex-worker ./dex-worker
 COPY lib ./lib
 COPY src ./src
 COPY ghidra_scripts ./ghidra_scripts

@@ -219,7 +219,67 @@ public final class StatusEnums {
         UNSUPPORTED_PROFILE,
         EXECUTION_ABORTED,
         RESOURCE_LIMIT_EXCEEDED,
-        WORKER_EXECUTION_FAILED
+        WORKER_EXECUTION_FAILED,
+        APK_MANIFEST_DECODE_FAILED,
+        DEX_FRONTEND_LIFT_FAILED,
+        DEX_METHOD_LIMIT_EXCEEDED,
+        DEX_CALLGRAPH_EDGE_LIMIT_EXCEEDED,
+        DEX_PHANTOM_CLASS_SYNTHESIZED,
+        DYNAMIC_CODE_LOADING_UNRESOLVED,
+        REFLECTION_TARGET_UNRESOLVED,
+        NO_QUALIFIED_NATIVE_LIBS,
+        NON_JNI_SUPPORT_LIBRARY,
+        UNSUPPORTED_ABI_ONLY,
+        NATIVE_LIBRARY_LIMIT_EXCEEDED,
+        UNRESOLVED_JNI_LIBRARY_LOAD,
+        NATIVE_RETURN_UNMODELED,
+        UNRESOLVED_JNI_REGISTRATION,
+        JNI_ENTRY_LIMIT_EXCEEDED,
+        JNI_CALLBACK_UNMODELED,
+        JNI_MANAGED_STATE_MUTATION_UNMODELED,
+        JNI_MANAGED_STATE_READ_UNMODELED,
+        JNI_OBJECT_IDENTITY_UNTRACKED,
+        JNI_UNSEEDED_ARG,
+        UNMATCHED_JNI_METHOD
+    }
+
+    /**
+     * Android APK analysis pipeline mode (§3.1).
+     */
+    public enum AndroidAnalysisMode {
+        DEX_ONLY,
+        DEX_AND_NATIVE
+    }
+
+    /**
+     * Android manifest component classification (§3.3).
+     */
+    public enum AndroidComponentType {
+        ACTIVITY,
+        SERVICE,
+        RECEIVER,
+        PROVIDER,
+        APPLICATION
+    }
+
+    /**
+     * Positive JNI argument taint provenance passed from DEX analysis to native JNI analysis (§3.3).
+     */
+    public enum JniArgProvenance {
+        TAINTED,
+        UNKNOWN
+    }
+
+    /**
+     * Six Android-specific completeness obligations (§3.3, §3.5.1).
+     */
+    public enum AndroidObligationId {
+        APK_INTAKE,
+        MANIFEST_MODEL,
+        DEX_IR_LIFT,
+        DEX_CALLGRAPH,
+        DEX_TAINT_SLICING,
+        JNI_BRIDGE
     }
 
     /**

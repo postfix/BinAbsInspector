@@ -207,6 +207,7 @@ if (ghidraInstallDir) {
 		dependsOn tasks.named('verifyLocalLibChecksums')
 		exclude 'contract/**'
 		exclude 'supervisor/**'
+		exclude 'dex-worker/**'
 		exclude 'worker_scripts/**'
 		exclude 'container/**'
 		exclude 'bin/**'
@@ -244,6 +245,12 @@ if (ghidraInstallDir) {
 			showStandardStreams = false
 		}
 		t.systemProperty "debug", "1"
+		def androidFixturesDirProp = project.hasProperty("androidFixturesDir")
+				? project.getProperty("androidFixturesDir").toString().trim()
+				: ""
+		if (androidFixturesDirProp) {
+			t.systemProperty "bai.android.fixtures.dir", rootProject.file(androidFixturesDirProp).canonicalPath
+		}
 	}
 
 	tasks.named('test', Test) { Test t ->
@@ -284,6 +291,10 @@ if (ghidraInstallDir) {
 		}
 	}
 
+	tasks.matching { it.name == 'cyclonedxBom' }.configureEach {
+		skipProjects = ['dex-worker']
+	}
+
 	tasks.register('generateSbom') {
 		group = 'verification'
 		description = 'Generates the CycloneDX SBOM for BinAbsInspector.'
@@ -291,7 +302,7 @@ if (ghidraInstallDir) {
 	}
 }
 else {
-	['test', 'testAssertionsOff', 'integrationTest', 'integrationTestAssertionsOff', 'buildExtension', 'compileWorkerScripts', 'javadoc', 'generateSbom'].each { taskName ->
+	['test', 'testAssertionsOff', 'integration', 'integrationTest', 'integrationTestAssertionsOff', 'buildExtension', 'compileWorkerScripts', 'javadoc', 'jacocoTestReport', 'generateSbom'].each { taskName ->
 		tasks.register(taskName) {
 			doLast {
 				throw new GradleException("GHIDRA_INSTALL_DIR is required to run root task ':${taskName}'")
