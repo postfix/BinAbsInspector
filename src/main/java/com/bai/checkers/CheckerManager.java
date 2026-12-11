@@ -15,6 +15,7 @@ import com.bai.env.funcs.FunctionModelManager;
 import com.bai.env.region.Global;
 import com.bai.env.region.Heap;
 import com.bai.env.region.Local;
+import com.bai.solver.CFG;
 import com.bai.solver.FinalizedOpFact;
 import com.bai.solver.FinalizedOpFact.FactKind;
 import com.bai.solver.FrozenPcodeView;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -195,36 +197,48 @@ public class CheckerManager {
             if (ctx == null || ctx.getAbsEnvIn() == null || ctx.getAbsEnvIn().isEmpty()) {
                 continue;
             }
+            Function fn = ctx.getFunction();
+            CFG cfg = (fn != null && fn.getProgram() != null && fn.getProgram().getListing() != null)
+                    ? CFG.getCFG(fn)
+                    : null;
+            Set<Address> replayedAddrs = new HashSet<>();
             List<Map.Entry<Address, AbsEnv>> sortedEntries = new ArrayList<>(ctx.getAbsEnvIn().entrySet());
-            sortedEntries.sort(Map.Entry.comparingByKey(Comparator.naturalOrder()));
+            sortedEntries.sort(Map.Entry.comparingByKey(Comparator.nullsLast(Comparator.naturalOrder())));
             for (Map.Entry<Address, AbsEnv> entry : sortedEntries) {
                 Address addr = entry.getKey();
                 AbsEnv inEnv = entry.getValue();
                 if (addr == null || inEnv == null) {
                     continue;
                 }
-                FrozenInstructionOps instrOps = pcodeView.get(addr);
-                if (instrOps == null || instrOps.isEmpty()) {
-                    continue;
-                }
+                Address cur = addr;
                 AbsEnv workingOutEnv = new AbsEnv(inEnv);
-                AbsEnv workingTmpEnv = new AbsEnv();
-                boolean instrHasCall = false;
-                for (int i = 0; i < instrOps.opCount(); i++) {
-                    int opCode = instrOps.op(i).getOpcode();
-                    if (opCode == PcodeOp.CALL || opCode == PcodeOp.CALLIND) {
-                        instrHasCall = true;
+                while (cur != null && replayedAddrs.add(cur)) {
+                    FrozenInstructionOps instrOps = pcodeView.get(cur);
+                    if (instrOps != null && !instrOps.isEmpty()) {
+                        AbsEnv workingTmpEnv = new AbsEnv();
+                        boolean instrHasCall = false;
+                        for (int i = 0; i < instrOps.opCount(); i++) {
+                            int opCode = instrOps.op(i).getOpcode();
+                            if (opCode == PcodeOp.CALL || opCode == PcodeOp.CALLIND) {
+                                instrHasCall = true;
+                                break;
+                            }
+                        }
+                        for (int opIdx = 0; opIdx < instrOps.opCount(); opIdx++) {
+                            PcodeOp op = instrOps.op(opIdx);
+                            FinalizedOpFact fact = replayOpAndBuildFact(
+                                    op, opIdx, instrOps.opId(opIdx), cur, ctx, workingOutEnv, workingTmpEnv,
+                                    instrHasCall);
+                            if (fact != null) {
+                                collected.add(fact);
+                            }
+                        }
+                    }
+                    Address next = cfg != null ? ctx.nextNonRetainedSuccessor(cfg, cur, pcodeView) : null;
+                    if (next == null) {
                         break;
                     }
-                }
-                for (int opIdx = 0; opIdx < instrOps.opCount(); opIdx++) {
-                    PcodeOp op = instrOps.op(opIdx);
-                    FinalizedOpFact fact = replayOpAndBuildFact(
-                            op, opIdx, instrOps.opId(opIdx), addr, ctx, workingOutEnv, workingTmpEnv,
-                            instrHasCall);
-                    if (fact != null) {
-                        collected.add(fact);
-                    }
+                    cur = next;
                 }
             }
         }

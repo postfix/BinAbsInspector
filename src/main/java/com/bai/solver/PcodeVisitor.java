@@ -143,67 +143,102 @@ public class PcodeVisitor implements PurePcodeTransfer.ControlFlowHandler {
      * @return {@code true} if the current loop should stop (cancellation or worklist step budget)
      */
     public boolean visit(Address address) {
-        if (Context.isTaskCancelled()) {
-            context.clearWorklist();
-            return true;
-        }
-        if (runState != null) {
-            if (runState.isBudgetExceeded() || !runState.tryConsumeWorklistStep(context)) {
+        if (address == null) {
+            if (Context.isTaskCancelled()) {
                 context.clearWorklist();
                 return true;
             }
-        }
-        if (address == null) {
-            return false;
-        }
-
-        this.currentAddress = address;
-        this.isCallInstruction = false;
-        this.jumpOut = false;
-        this.switchContext = false;
-        this.explicitFlowHandled = false;
-
-        AbsEnv inEnv = new AbsEnv(context.getValueBefore(address));
-        Instruction instruction = getInstructionAt(address);
-        FrozenInstructionOps instrOps = pcodeView != null ? pcodeView.get(address) : null;
-
-        if (instruction == null && instrOps == null) {
-            recordUnresolved(
-                    FrozenPcodeView.nativeOpId(address, 0),
-                    UnresolvedControlFlowLedger.Kind.MISSING_DISASSEMBLY,
-                    "Missing instruction at 0x" + Long.toHexString(address.getOffset()),
-                    DiagnosticCode.UNRESOLVED_INDIRECT_BRANCH);
-            processNext(address, inEnv);
-            return false;
-        }
-
-        if (instrOps == null || instrOps.opCount() == 0) {
-            processNext(address, inEnv);
-            return false;
-        }
-
-        for (int i = 0; i < instrOps.opCount(); i++) {
-            int opcode = instrOps.op(i).getOpcode();
-            if (opcode == PcodeOp.CALL || opcode == PcodeOp.CALLIND) {
-                this.isCallInstruction = true;
-                break;
+            if (runState != null && (runState.isBudgetExceeded() || !runState.tryConsumeWorklistStep(context))) {
+                context.clearWorklist();
+                return true;
             }
-        }
-
-        InstructionResult result = transfer.executeInstruction(instrOps, inEnv);
-
-        if (switchContext) {
-            return true;
-        }
-        if (shouldAbortInstruction() || explicitFlowHandled) {
-            return false;
-        }
-        if (instruction != null && "hlt".equalsIgnoreCase(instruction.getMnemonicString())) {
             return false;
         }
 
-        processNext(address, result.outEnv());
-        return false;
+        Address curAddr = address;
+        AbsEnv curInEnv = new AbsEnv(context.getValueBefore(curAddr));
+        Function fn = context.getFunction();
+        CFG cfg = fn != null ? CFG.getCFG(fn) : null;
+        Set<Address> visited = null;
+
+        while (true) {
+            if (Context.isTaskCancelled()) {
+                context.clearWorklist();
+                return true;
+            }
+            if (runState != null) {
+                if (runState.isBudgetExceeded() || !runState.tryConsumeWorklistStep(context)) {
+                    context.clearWorklist();
+                    return true;
+                }
+            }
+
+            this.currentAddress = curAddr;
+            this.isCallInstruction = false;
+            this.jumpOut = false;
+            this.switchContext = false;
+            this.explicitFlowHandled = false;
+
+            Instruction instruction = getInstructionAt(curAddr);
+            FrozenInstructionOps instrOps = pcodeView != null ? pcodeView.get(curAddr) : null;
+
+            if (instruction == null && instrOps == null) {
+                recordUnresolved(
+                        FrozenPcodeView.nativeOpId(curAddr, 0),
+                        UnresolvedControlFlowLedger.Kind.MISSING_DISASSEMBLY,
+                        "Missing instruction at 0x" + Long.toHexString(curAddr.getOffset()),
+                        DiagnosticCode.UNRESOLVED_INDIRECT_BRANCH);
+                processNext(curAddr, curInEnv);
+                return false;
+            }
+
+            AbsEnv outEnv;
+            if (instrOps == null || instrOps.opCount() == 0) {
+                if (instruction != null && "hlt".equalsIgnoreCase(instruction.getMnemonicString())) {
+                    return false;
+                }
+                outEnv = curInEnv;
+            } else {
+                for (int i = 0; i < instrOps.opCount(); i++) {
+                    int opcode = instrOps.op(i).getOpcode();
+                    if (opcode == PcodeOp.CALL || opcode == PcodeOp.CALLIND) {
+                        this.isCallInstruction = true;
+                        break;
+                    }
+                }
+
+                InstructionResult result = transfer.executeInstruction(instrOps, curInEnv);
+
+                if (switchContext) {
+                    return true;
+                }
+                if (shouldAbortInstruction() || explicitFlowHandled) {
+                    return false;
+                }
+                if (instruction != null && "hlt".equalsIgnoreCase(instruction.getMnemonicString())) {
+                    return false;
+                }
+                outEnv = result.outEnv();
+            }
+
+            Address next = (!this.isCallInstruction && cfg != null)
+                    ? context.nextNonRetainedSuccessor(cfg, curAddr, pcodeView)
+                    : null;
+            if (next != null) {
+                if (visited == null) {
+                    visited = new HashSet<>();
+                    visited.add(address);
+                }
+                if (visited.add(next)) {
+                    curAddr = next;
+                    curInEnv = outEnv;
+                    continue;
+                }
+            }
+
+            processNext(curAddr, outEnv);
+            return false;
+        }
     }
 
     /**

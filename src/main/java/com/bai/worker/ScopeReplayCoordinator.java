@@ -6,8 +6,10 @@ import com.bai.contract.Identities.ScopeId;
 import com.bai.contract.StatusEnums.ScopeKind;
 import com.bai.env.AbsEnv;
 import com.bai.env.Context;
+import com.bai.solver.CFG;
 import com.bai.solver.FinalizedOpFact;
 import com.bai.solver.FrozenNativeFacts;
+import com.bai.solver.FrozenPcodeView;
 import com.bai.solver.OpFactObserver;
 import com.bai.solver.PurePcodeTransfer;
 import com.bai.util.RunSession;
@@ -16,9 +18,11 @@ import ghidra.program.model.listing.Function;
 import ghidra.util.task.TaskMonitor;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Segmented, read-only post-convergence replay coordinator over {@link FrozenNativeFacts}.
@@ -161,6 +165,11 @@ public final class ScopeReplayCoordinator {
                 facts.resolvedCallSiteIndex(),
                 countingObserver);
 
+        Function fn = context.getFunction();
+        CFG cfg = fn != null ? facts.cfg(fn) : null;
+        FrozenPcodeView pcodeView = facts.pcodeView();
+        Set<Address> replayedAddrs = new HashSet<>();
+
         for (Map.Entry<Address, AbsEnv> entry : sortedEntries) {
             if (isCancelled()) {
                 break;
@@ -170,8 +179,21 @@ public final class ScopeReplayCoordinator {
             if (addr == null || inEnv == null) {
                 continue;
             }
-            // Pass a fresh copy of inEnv and discard InstructionResult immediately for O(1) memory streaming.
-            transfer.executeInstruction(addr, new AbsEnv(inEnv));
+            Address cur = addr;
+            AbsEnv curInEnv = new AbsEnv(inEnv);
+            while (cur != null && replayedAddrs.add(cur)) {
+                if (isCancelled()) {
+                    break;
+                }
+                // Pass a fresh copy of curInEnv and discard InstructionResult immediately for O(1) memory streaming.
+                AbsEnv outEnv = transfer.executeInstruction(cur, new AbsEnv(curInEnv)).outEnv();
+                Address next = cfg != null ? context.nextNonRetainedSuccessor(cfg, cur, pcodeView) : null;
+                if (next == null) {
+                    break;
+                }
+                cur = next;
+                curInEnv = outEnv;
+            }
         }
         return emittedCount[0];
     }

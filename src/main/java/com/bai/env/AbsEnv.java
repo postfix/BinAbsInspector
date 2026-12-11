@@ -17,8 +17,10 @@ import ghidra.program.model.mem.MemoryBlock;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Objects;
 import java.util.Set;
@@ -186,18 +188,38 @@ public class AbsEnv {
         if (this == other) {
             return new JoinResult(this, false);
         }
+        if (this.envMap == other.envMap
+                && this.clobberState.equals(other.clobberState)
+                && this.heapStateMap.equals(other.heapStateMap)
+                && this.flagGuardMap.equals(other.flagGuardMap)) {
+            return new JoinResult(this, false);
+        }
 
         ClobberState mergedClobber = this.clobberState.join(other.clobberState);
         HeapStateMap mergedHeap = this.heapStateMap.join(other.heapStateMap);
         FlagGuardMap mergedFlags = this.flagGuardMap.join(other.flagGuardMap);
-        JImmutableTreeMap<ALoc, KSet> mergedEnvMap = JImmutableTreeMap.of();
 
-        Set<RegionBase> regions = collectAllRegions(this, other);
+        Map<RegionBase, List<Entry<ALoc, KSet>>> lhsByRegion = groupEntriesByRegion(this.envMap);
+        Map<RegionBase, List<Entry<ALoc, KSet>>> rhsByRegion = groupEntriesByRegion(other.envMap);
+
+        NavigableSet<RegionBase> regions = new TreeSet<>(ALoc.REGION_COMPARATOR);
+        regions.addAll(lhsByRegion.keySet());
+        regions.addAll(rhsByRegion.keySet());
+        regions.addAll(this.clobberState.getRegions());
+        regions.addAll(other.clobberState.getRegions());
+
+        JImmutableTreeMap<ALoc, KSet> mergedEnvMap = this.envMap;
+        boolean envMapChanged = false;
+
         for (RegionBase region : regions) {
-            List<Entry<ALoc, KSet>> lhsEntries = collectRegionEntries(this.envMap, region);
-            List<Entry<ALoc, KSet>> rhsEntries = collectRegionEntries(other.envMap, region);
+            List<Entry<ALoc, KSet>> lhsEntries = lhsByRegion.getOrDefault(region, Collections.emptyList());
+            List<Entry<ALoc, KSet>> rhsEntries = rhsByRegion.getOrDefault(region, Collections.emptyList());
             List<ClobberSpan> lhsClobbers = this.clobberState.getSpans(region);
             List<ClobberSpan> rhsClobbers = other.clobberState.getSpans(region);
+
+            if (lhsClobbers.isEmpty() && rhsClobbers.isEmpty() && entriesEqual(lhsEntries, rhsEntries)) {
+                continue;
+            }
 
             NavigableSet<Long> boundaries = new TreeSet<>();
             addEntryBoundaries(lhsEntries, boundaries);
@@ -211,7 +233,18 @@ public class AbsEnv {
             if (boundaries.size() < 2) {
                 continue;
             }
+
             Long[] pts = boundaries.toArray(new Long[0]);
+            List<ALoc> toDelete = null;
+            List<ALoc> assignLocs = null;
+            List<KSet> assignVals = null;
+            ALoc lastDeletedLhs = null;
+
+            int lhsIdx = 0;
+            int rhsIdx = 0;
+            int lhsClobIdx = 0;
+            int rhsClobIdx = 0;
+
             for (int i = 0; i < pts.length - 1; i++) {
                 long segBegin = pts[i];
                 long segEnd = pts[i + 1];
@@ -219,18 +252,55 @@ public class AbsEnv {
                     continue;
                 }
                 int segLen = safeSpanLen(segBegin, segEnd);
-                boolean inLhsEnv = hasOverlapInList(lhsEntries, segBegin, segEnd);
-                boolean inRhsEnv = hasOverlapInList(rhsEntries, segBegin, segEnd);
-                boolean inLhsClobber = this.clobberState.hasOverlap(region, segBegin, segEnd);
-                boolean inRhsClobber = other.clobberState.hasOverlap(region, segBegin, segEnd);
+
+                while (lhsIdx < lhsEntries.size()
+                        && (lhsEntries.get(lhsIdx).getKey().begin + lhsEntries.get(lhsIdx).getKey().len) <= segBegin) {
+                    lhsIdx++;
+                }
+                Entry<ALoc, KSet> lhsMatch = (lhsIdx < lhsEntries.size()
+                        && lhsEntries.get(lhsIdx).getKey().begin < segEnd)
+                        ? lhsEntries.get(lhsIdx)
+                        : null;
+
+                while (rhsIdx < rhsEntries.size()
+                        && (rhsEntries.get(rhsIdx).getKey().begin + rhsEntries.get(rhsIdx).getKey().len) <= segBegin) {
+                    rhsIdx++;
+                }
+                Entry<ALoc, KSet> rhsMatch = (rhsIdx < rhsEntries.size()
+                        && rhsEntries.get(rhsIdx).getKey().begin < segEnd)
+                        ? rhsEntries.get(rhsIdx)
+                        : null;
+
+                while (lhsClobIdx < lhsClobbers.size() && lhsClobbers.get(lhsClobIdx).end() <= segBegin) {
+                    lhsClobIdx++;
+                }
+                boolean inLhsClobber = lhsClobIdx < lhsClobbers.size()
+                        && lhsClobbers.get(lhsClobIdx).begin() < segEnd;
+
+                while (rhsClobIdx < rhsClobbers.size() && rhsClobbers.get(rhsClobIdx).end() <= segBegin) {
+                    rhsClobIdx++;
+                }
+                boolean inRhsClobber = rhsClobIdx < rhsClobbers.size()
+                        && rhsClobbers.get(rhsClobIdx).begin() < segEnd;
+
+                boolean lhsExact = lhsMatch != null
+                        && lhsMatch.getKey().begin == segBegin
+                        && (lhsMatch.getKey().begin + lhsMatch.getKey().len) == segEnd;
 
                 if (inLhsClobber || inRhsClobber) {
+                    if (lhsMatch != null && !lhsMatch.getKey().equals(lastDeletedLhs)) {
+                        if (toDelete == null) {
+                            toDelete = new ArrayList<>();
+                        }
+                        toDelete.add(lhsMatch.getKey());
+                        lastDeletedLhs = lhsMatch.getKey();
+                    }
                     // Maintain envMap ∩ ClobberState = ∅ and preserve monotonicity when opposing branch may be uninit.
                     boolean extraMayUninit = false;
-                    if (!inLhsClobber && this.resolveSpanMayUninit(region, segBegin, segEnd)) {
+                    if (!inLhsClobber && resolveSegmentMayUninit(region, segBegin, lhsMatch)) {
                         extraMayUninit = true;
                     }
-                    if (!inRhsClobber && other.resolveSpanMayUninit(region, segBegin, segEnd)) {
+                    if (!inRhsClobber && resolveSegmentMayUninit(region, segBegin, rhsMatch)) {
                         extraMayUninit = true;
                     }
                     if (extraMayUninit) {
@@ -240,29 +310,78 @@ public class AbsEnv {
                     continue;
                 }
 
-                if (!inLhsEnv && !inRhsEnv) {
+                if (lhsMatch == null && rhsMatch == null) {
                     continue;
                 }
 
-                ALoc segLoc = ALoc.getALoc(region, segBegin, segLen);
-                KSet kLhs = this.get(segLoc);
-                KSet kRhs = other.get(segLoc);
+                KSet kLhs = resolveSegmentKSet(region, segBegin, segLen, lhsMatch);
+                KSet kRhs = resolveSegmentKSet(region, segBegin, segLen, rhsMatch);
                 KSet joined = kLhs.join(kRhs);
                 KSet result = joined != null ? joined : kLhs;
-                if (!(result.isUninitialized()
+                boolean implicitUninit = result.isUninitialized()
                         && !result.isTaint()
-                        && isImplicitlyUninitSpan(region, segBegin, segLen))) {
-                    mergedEnvMap = mergedEnvMap.assign(segLoc, result);
+                        && isImplicitlyUninitSpan(region, segBegin, segLen);
+
+                if (lhsExact) {
+                    KSet oldVal = lhsMatch.getValue();
+                    if (implicitUninit) {
+                        if (!lhsMatch.getKey().equals(lastDeletedLhs)) {
+                            if (toDelete == null) {
+                                toDelete = new ArrayList<>();
+                            }
+                            toDelete.add(lhsMatch.getKey());
+                            lastDeletedLhs = lhsMatch.getKey();
+                        }
+                    } else if (result != oldVal && !result.equals(oldVal)) {
+                        if (assignLocs == null) {
+                            assignLocs = new ArrayList<>();
+                            assignVals = new ArrayList<>();
+                        }
+                        assignLocs.add(lhsMatch.getKey());
+                        assignVals.add(result);
+                    }
+                } else {
+                    if (lhsMatch != null && !lhsMatch.getKey().equals(lastDeletedLhs)) {
+                        if (toDelete == null) {
+                            toDelete = new ArrayList<>();
+                        }
+                        toDelete.add(lhsMatch.getKey());
+                        lastDeletedLhs = lhsMatch.getKey();
+                    }
+                    if (!implicitUninit) {
+                        ALoc segLoc = ALoc.getALoc(region, segBegin, segLen);
+                        if (assignLocs == null) {
+                            assignLocs = new ArrayList<>();
+                            assignVals = new ArrayList<>();
+                        }
+                        assignLocs.add(segLoc);
+                        assignVals.add(result);
+                    }
+                }
+            }
+
+            if (toDelete != null) {
+                for (ALoc delLoc : toDelete) {
+                    mergedEnvMap = mergedEnvMap.delete(delLoc);
+                    envMapChanged = true;
+                }
+            }
+            if (assignLocs != null) {
+                for (int j = 0; j < assignLocs.size(); j++) {
+                    mergedEnvMap = mergedEnvMap.assign(assignLocs.get(j), assignVals.get(j));
+                    envMapChanged = true;
                 }
             }
         }
 
+        if (!envMapChanged
+                && mergedClobber.equals(this.clobberState)
+                && mergedHeap.equals(this.heapStateMap)
+                && mergedFlags.equals(this.flagGuardMap)) {
+            return new JoinResult(this, false);
+        }
         AbsEnv merged = new AbsEnv(mergedEnvMap, mergedClobber, mergedHeap, mergedFlags);
-        boolean changed = !merged.envMap.equals(this.envMap)
-                || !merged.clobberState.equals(this.clobberState)
-                || !merged.heapStateMap.equals(this.heapStateMap)
-                || !merged.flagGuardMap.equals(this.flagGuardMap);
-        return new JoinResult(merged, changed);
+        return new JoinResult(merged, true);
     }
 
     /**
@@ -330,7 +449,34 @@ public class AbsEnv {
         this.flagGuardMap = this.flagGuardMap.invalidateALoc(newALoc);
 
         if (isStrongUpdate) {
-            this.clobberState = this.clobberState.carveOut(region, newBegin, newEnd);
+            boolean hasClobber = this.clobberState.hasOverlap(region, newBegin, newEnd);
+            if (!hasClobber) {
+                Holder<Entry<ALoc, KSet>> holder = envMap.findEntry(newALoc);
+                if (!holder.isEmpty()) {
+                    Entry<ALoc, KSet> existing = holder.getValue();
+                    if (newALoc.isExactly(existing.getKey())) {
+                        KSet oldVal = existing.getValue();
+                        boolean implicitUninit = newKSet.isUninitialized()
+                                && !newKSet.isTaint()
+                                && isImplicitlyUninitSpan(region, newBegin, newALoc.len);
+                        if (!implicitUninit && (oldVal == newKSet || oldVal.equals(newKSet))) {
+                            return;
+                        }
+                        if (!implicitUninit) {
+                            envMap = envMap.assign(newALoc, newKSet);
+                            return;
+                        }
+                        envMap = envMap.delete(existing.getKey());
+                        return;
+                    }
+                } else if (newKSet.isUninitialized()
+                        && !newKSet.isTaint()
+                        && isImplicitlyUninitSpan(region, newBegin, newALoc.len)) {
+                    return;
+                }
+            } else {
+                this.clobberState = this.clobberState.carveOut(region, newBegin, newEnd);
+            }
             clearSpanFromEnvMap(region, newBegin, newEnd);
             assignWithUninitPolicy(newALoc, newKSet);
             return;
@@ -953,17 +1099,72 @@ public class AbsEnv {
         return result;
     }
 
-    private static Set<RegionBase> collectAllRegions(AbsEnv a, AbsEnv b) {
-        NavigableSet<RegionBase> regions = new TreeSet<>(ALoc.REGION_COMPARATOR);
-        for (Entry<ALoc, KSet> e : a.envMap) {
-            regions.add(e.getKey().region);
+    private KSet resolveSegmentKSet(
+            RegionBase region, long segBegin, int segLen, Entry<ALoc, KSet> match) {
+        if (match == null) {
+            return resolveAbsentSpan(region, segBegin, segLen);
         }
-        for (Entry<ALoc, KSet> e : b.envMap) {
-            regions.add(e.getKey().region);
+        ALoc oldALoc = match.getKey();
+        KSet oldKSet = match.getValue();
+        if (oldALoc.begin == segBegin && oldALoc.len == segLen) {
+            return oldKSet;
         }
-        regions.addAll(a.clobberState.getRegions());
-        regions.addAll(b.clobberState.getRegions());
-        return regions;
+        return oldKSet.truncate(segBegin - oldALoc.begin, segLen);
+    }
+
+    private static boolean resolveSegmentMayUninit(
+            RegionBase region, long segBegin, Entry<ALoc, KSet> match) {
+        if (match != null) {
+            return match.getValue().mayBeUninitialized();
+        }
+        if (region.isHeap() || region.isUnique()) {
+            return true;
+        }
+        return region.isLocal() && segBegin < 0L;
+    }
+
+    private static Map<RegionBase, List<Entry<ALoc, KSet>>> groupEntriesByRegion(
+            JImmutableTreeMap<ALoc, KSet> map) {
+        if (map.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<RegionBase, List<Entry<ALoc, KSet>>> grouped = new HashMap<>();
+        RegionBase currentRegion = null;
+        List<Entry<ALoc, KSet>> currentList = null;
+        for (Entry<ALoc, KSet> entry : map) {
+            RegionBase region = entry.getKey().region;
+            if (!region.equals(currentRegion)) {
+                currentRegion = region;
+                currentList = grouped.computeIfAbsent(region, ignored -> new ArrayList<>());
+            }
+            currentList.add(entry);
+        }
+        return grouped;
+    }
+
+    private static boolean entriesEqual(List<Entry<ALoc, KSet>> a, List<Entry<ALoc, KSet>> b) {
+        if (a == b) {
+            return true;
+        }
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int i = 0; i < a.size(); i++) {
+            Entry<ALoc, KSet> ea = a.get(i);
+            Entry<ALoc, KSet> eb = b.get(i);
+            if (ea == eb) {
+                continue;
+            }
+            if (!ea.getKey().equals(eb.getKey())) {
+                return false;
+            }
+            KSet va = ea.getValue();
+            KSet vb = eb.getValue();
+            if (va != vb && !Objects.equals(va, vb)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void addEntryBoundaries(List<Entry<ALoc, KSet>> entries, Set<Long> out) {
@@ -978,15 +1179,6 @@ public class AbsEnv {
             out.add(sp.begin());
             out.add(sp.end());
         }
-    }
-
-    private static boolean hasOverlapInList(List<Entry<ALoc, KSet>> entries, long begin, long end) {
-        for (Entry<ALoc, KSet> e : entries) {
-            if (e.getKey().begin < end && begin < (e.getKey().begin + e.getKey().len)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static int safeSpanLen(long begin, long end) {

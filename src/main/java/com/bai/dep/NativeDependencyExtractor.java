@@ -257,9 +257,9 @@ public final class NativeDependencyExtractor {
             computeInterInstructionControlDependence(
                     cfg, fn, reachableAddrs, reachableSet, instrCache, acc);
 
-            // 3. Replay PurePcodeTransfer once per executed instruction (where inEnv != null).
+            // 3. Replay PurePcodeTransfer once per executed instruction (reconstructing compacted straight-line runs).
             Map<Address, List<FinalizedOpFact>> replayedFacts = replayReachableInstructions(
-                    reachableAddrs, instrCache, context, acc);
+                    cfg, reachableAddrs, instrCache, context, acc);
 
             // 4. S01/S04/S05: Forward byte-interval reaching-definitions over V_reach_addr.
             DataflowResult df = runReachingDefinitions(
@@ -828,35 +828,53 @@ public final class NativeDependencyExtractor {
     }
 
     private Map<Address, List<FinalizedOpFact>> replayReachableInstructions(
+            CFG cfg,
             List<Address> reachableAddrs,
             Map<Address, FrozenInstructionOps> instrCache,
             Context context,
             ExtractionAccumulator acc) {
         Map<Address, List<FinalizedOpFact>> result = new LinkedHashMap<>();
+        FrozenPcodeView pcodeView = facts.pcodeView();
         PurePcodeTransfer transfer = PurePcodeTransfer.forReplay(
                 context,
                 facts.readOnlyRunContext(),
-                facts.pcodeView(),
+                pcodeView,
                 facts.resolvedCallSiteIndex(),
                 fact -> { });
 
+        Set<Address> visited = new HashSet<>();
         for (Address addr : reachableAddrs) {
-            FrozenInstructionOps instrOps = instrCache.get(addr);
-            if (instrOps == null || instrOps.isEmpty()) {
+            if (result.containsKey(addr)) {
                 continue;
             }
             AbsEnv inEnv = context.getValueBeforeOrNull(addr);
             if (inEnv == null) {
                 continue;
             }
-            InstructionResult res = transfer.executeInstruction(instrOps, new AbsEnv(inEnv));
-            result.put(addr, res.emittedFacts());
-            if (res.repWidened()) {
-                acc.emitDiagnostic(
-                        StatusEnums.DiagnosticCode.CONVERGENCE_WIDENED,
-                        StatusEnums.DiagnosticSeverity.WARNING,
-                        "Intra-instruction loop widened during replay at " + instrOps.instrId().instrOffsetHex(),
-                        instrOps.opId(0));
+            Address cur = addr;
+            AbsEnv curInEnv = new AbsEnv(inEnv);
+            while (cur != null && visited.add(cur)) {
+                FrozenInstructionOps instrOps = instrCache.get(cur);
+                AbsEnv nextInEnv = curInEnv;
+                if (instrOps != null && !instrOps.isEmpty()) {
+                    InstructionResult res = transfer.executeInstruction(instrOps, new AbsEnv(curInEnv));
+                    result.put(cur, res.emittedFacts());
+                    if (res.repWidened()) {
+                        acc.emitDiagnostic(
+                                StatusEnums.DiagnosticCode.CONVERGENCE_WIDENED,
+                                StatusEnums.DiagnosticSeverity.WARNING,
+                                "Intra-instruction loop widened during replay at "
+                                        + instrOps.instrId().instrOffsetHex(),
+                                instrOps.opId(0));
+                    }
+                    nextInEnv = res.outEnv();
+                }
+                Address next = cfg != null ? context.nextNonRetainedSuccessor(cfg, cur, pcodeView) : null;
+                if (next == null || !instrCache.containsKey(next)) {
+                    break;
+                }
+                cur = next;
+                curInEnv = nextInEnv;
             }
         }
         return result;

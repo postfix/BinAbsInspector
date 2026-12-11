@@ -242,17 +242,19 @@ public class InterSolver {
         }
 
         if (effectiveSession != null) {
-            if (Context.isCancelled()) {
+            if (Context.isTimedOut()) {
+                if (!state.isBudgetExceeded()) {
+                    effectiveSession.getDiagnosticCollector().emit(
+                            DiagnosticCode.CONVERGENCE_BUDGET_EXCEEDED,
+                            DiagnosticSeverity.WARNING,
+                            "Analysis wall-clock timeout reached (" + GlobalState.config.getTimeout() + "s)",
+                            EngineRunState.buildScopeId(mainContext));
+                }
+            } else if (Context.isCancelled()) {
                 effectiveSession.getDiagnosticCollector().emit(
                         DiagnosticCode.EXECUTION_ABORTED,
                         DiagnosticSeverity.WARNING,
                         "Analysis cancelled via TaskMonitor or thread interruption",
-                        EngineRunState.buildScopeId(mainContext));
-            } else if (Context.isTimedOut() && !state.isBudgetExceeded()) {
-                effectiveSession.getDiagnosticCollector().emit(
-                        DiagnosticCode.CONVERGENCE_BUDGET_EXCEEDED,
-                        DiagnosticSeverity.WARNING,
-                        "Analysis wall-clock timeout reached (" + GlobalState.config.getTimeout() + "s)",
                         EngineRunState.buildScopeId(mainContext));
             }
         }

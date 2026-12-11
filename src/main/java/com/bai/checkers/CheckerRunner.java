@@ -15,8 +15,10 @@ import com.bai.dep.SliceService;
 import com.bai.dep.SliceService.SliceRequest;
 import com.bai.env.AbsEnv;
 import com.bai.env.Context;
+import com.bai.solver.CFG;
 import com.bai.solver.FinalizedOpFact;
 import com.bai.solver.FrozenNativeFacts;
+import com.bai.solver.FrozenPcodeView;
 import com.bai.solver.OpFactObserver;
 import com.bai.solver.PurePcodeTransfer;
 import com.bai.solver.ResolvedCallSiteIndex;
@@ -29,6 +31,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -693,6 +696,7 @@ public final class CheckerRunner {
         if (nativeFacts == null || nativeFacts.contexts().isEmpty() || nativeFacts.readOnlyRunContext() == null) {
             return;
         }
+        FrozenPcodeView pcodeView = nativeFacts.pcodeView();
         for (Context ctx : nativeFacts.contexts()) {
             if (ctx == null || ctx.getAbsEnvIn() == null || ctx.getAbsEnvIn().isEmpty()) {
                 continue;
@@ -700,15 +704,29 @@ public final class CheckerRunner {
             PurePcodeTransfer transfer = PurePcodeTransfer.forReplay(
                     ctx,
                     nativeFacts.readOnlyRunContext(),
-                    nativeFacts.pcodeView(),
+                    pcodeView,
                     nativeFacts.resolvedCallSiteIndex(),
                     observer);
+            ghidra.program.model.listing.Function fn = ctx.getFunction();
+            CFG cfg = fn != null ? nativeFacts.cfg(fn) : null;
+            Set<Address> replayedAddrs = new HashSet<>();
             List<Address> sortedAddrs = new ArrayList<>(ctx.getAbsEnvIn().keySet());
-            sortedAddrs.sort(Comparator.naturalOrder());
+            sortedAddrs.sort(Comparator.nullsLast(Comparator.naturalOrder()));
             for (Address addr : sortedAddrs) {
-                AbsEnv inEnv = ctx.getAbsEnvIn().get(addr);
-                if (addr != null && inEnv != null) {
-                    transfer.executeInstruction(addr, inEnv);
+                AbsEnv inEnv = addr != null ? ctx.getAbsEnvIn().get(addr) : null;
+                if (addr == null || inEnv == null) {
+                    continue;
+                }
+                Address cur = addr;
+                AbsEnv curInEnv = new AbsEnv(inEnv);
+                while (cur != null && replayedAddrs.add(cur)) {
+                    AbsEnv outEnv = transfer.executeInstruction(cur, new AbsEnv(curInEnv)).outEnv();
+                    Address next = cfg != null ? ctx.nextNonRetainedSuccessor(cfg, cur, pcodeView) : null;
+                    if (next == null) {
+                        break;
+                    }
+                    cur = next;
+                    curInEnv = outEnv;
                 }
             }
         }

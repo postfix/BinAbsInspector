@@ -147,6 +147,8 @@ public class BinAbsInspector extends GhidraScript {
             return;
         }
         if (isRunningHeadless()) {
+            int functionCount = GlobalState.currentProgram.getFunctionManager().getFunctionCount();
+            GlobalState.config.applyHeadlessLargeBinaryDefaults(functionCount);
             if (!Utils.registerExternalFunctionsConfig(GlobalState.currentProgram, GlobalState.config)) {
                 return;
             }
@@ -165,12 +167,16 @@ public class BinAbsInspector extends GhidraScript {
             Logging.error("Failed to analyze the program: no entrypoint.");
             return;
         }
-        Logging.info("Running checkers");
+        Logging.info("Running checkers"
+                + (Context.isTimedOut() ? " on partial converged state after timeout" : ""));
         CheckerManager.runLegacyPostConvergenceCheckers();
         CheckerManager.runCheckers(GlobalState.config);
-        // Completion marker: warn level so it survives the -json log config. Absent on timeout or early exit.
+        // Completion marker: warn level so it survives the -json log config.
         if (Context.isTimedOut()) {
-            Logging.error("BAI_ANALYSIS_INCOMPLETE reason=timeout");
+            String incompleteMarker = "BAI_ANALYSIS_INCOMPLETE reason=timeout cwe_findings="
+                    + Logging.getCWEReports().size();
+            Logging.warn(incompleteMarker);
+            Logging.error(incompleteMarker);
         } else {
             Logging.warn("BAI_ANALYSIS_COMPLETE cwe_findings=" + Logging.getCWEReports().size());
         }

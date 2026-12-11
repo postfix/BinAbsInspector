@@ -50,6 +50,7 @@ public class Config {
             System.out.println("        [-callStringK <callStringMaxLen>]");
             System.out.println("        [-Z3Timeout <timeout>]");
             System.out.println("        [-timeout <timeout>]");
+            System.out.println("        [-maxContexts <maxContexts>]");
             System.out.println("        [-entry <address>]");
             System.out.println("        [-externalMap <file>]");
             System.out.println("        [-json]");
@@ -83,6 +84,8 @@ public class Config {
                         config.setZ3TimeOut(parseInt(args[++argi]));
                     } else if (checkArgument("-timeout", args, argi)) {
                         config.setTimeout(parseInt(args[++argi]));
+                    } else if (checkArgument("-maxContexts", args, argi)) {
+                        config.setMaxContexts(parseInt(args[++argi]));
                     } else if (checkArgument("-entry", args, argi)) {
                         config.setEntryAddress(args[++argi]);
                     } else if (checkArgument("-externalMap", args, argi)) {
@@ -123,6 +126,12 @@ public class Config {
 
     private static final int DEFAULT_TIMEOUT = -1; // unit in second, no timeout by default
 
+    /** Default per-run headless timeout in seconds applied when {@code -timeout} is not explicitly set. */
+    public static final int DEFAULT_HEADLESS_TIMEOUT = 1800;
+
+    /** Default maximum distinct contexts retained in {@code Context.pool} before 0-CFA fallback. */
+    public static final int DEFAULT_MAX_CONTEXTS = 2048;
+
     private int z3TimeOut;
 
     private boolean isDebug;
@@ -139,6 +148,14 @@ public class Config {
     private String entryAddress;
 
     private int timeout;
+
+    private int maxContexts;
+
+    private boolean callStringKExplicit;
+
+    private boolean kExplicit;
+
+    private boolean timeoutExplicit;
 
     private boolean isEnableZ3;
 
@@ -160,6 +177,7 @@ public class Config {
         this.isOutputJson = false;
         this.z3TimeOut = DEFAULT_Z3_TIMEOUT; // ms
         this.timeout = DEFAULT_TIMEOUT;
+        this.maxContexts = DEFAULT_MAX_CONTEXTS;
         this.entryAddress = null;
         this.isEnableZ3 = true;
         this.externalMapPath = null;
@@ -236,6 +254,15 @@ public class Config {
      */
     public void setK(int k) {
         K = k;
+        this.kExplicit = true;
+    }
+
+    /**
+     * Returns {@code true} if {@code K} was explicitly set via CLI or setter.
+     * @return {@code true} if explicit.
+     */
+    public boolean isKExplicit() {
+        return kExplicit;
     }
 
     /**
@@ -252,6 +279,15 @@ public class Config {
      */
     public void setCallStringK(int callStringK) {
         this.callStringK = callStringK;
+        this.callStringKExplicit = true;
+    }
+
+    /**
+     * Returns {@code true} if {@code callStringK} was explicitly set via CLI or setter.
+     * @return {@code true} if explicit.
+     */
+    public boolean isCallStringKExplicit() {
+        return callStringKExplicit;
     }
 
     /**
@@ -291,6 +327,60 @@ public class Config {
      */
     public void setTimeout(int timeout) {
         this.timeout = timeout;
+        this.timeoutExplicit = true;
+    }
+
+    /**
+     * Returns {@code true} if {@code timeout} was explicitly set via CLI or setter.
+     * @return {@code true} if explicit.
+     */
+    public boolean isTimeoutExplicit() {
+        return timeoutExplicit;
+    }
+
+    /**
+     * Get the maximum number of distinct contexts in {@code Context.pool} ({@code <= 0} means unbounded).
+     * @return the max contexts budget.
+     */
+    public int getMaxContexts() {
+        return maxContexts;
+    }
+
+    /**
+     * Set the maximum number of distinct contexts in {@code Context.pool} ({@code <= 0} means unbounded).
+     * @param maxContexts the max contexts budget.
+     */
+    public void setMaxContexts(int maxContexts) {
+        this.maxContexts = maxContexts;
+    }
+
+    /**
+     * Applies headless-only auto-scaled defaults for {@code callStringK}, {@code K}, and
+     * {@code timeout} based on program {@code functionCount}, preserving any explicit overrides.
+     *
+     * @param functionCount total functions in the target program.
+     */
+    public void applyHeadlessLargeBinaryDefaults(int functionCount) {
+        if (!callStringKExplicit) {
+            if (functionCount <= 200) {
+                this.callStringK = 3;
+            } else if (functionCount <= 500) {
+                this.callStringK = 2;
+            } else {
+                this.callStringK = 1;
+            }
+        }
+        if (!kExplicit) {
+            this.K = functionCount > 500 ? 16 : DEFAULT_K;
+        }
+        if (!timeoutExplicit) {
+            this.timeout = DEFAULT_HEADLESS_TIMEOUT;
+        }
+        Logging.info("Headless analysis defaults (functions=" + functionCount
+                + "): callStringK=" + this.callStringK + (callStringKExplicit ? " (explicit)" : " (auto)")
+                + ", K=" + this.K + (kExplicit ? " (explicit)" : " (auto)")
+                + ", timeout=" + this.timeout + "s" + (timeoutExplicit ? " (explicit)" : " (auto)")
+                + ", maxContexts=" + this.maxContexts);
     }
 
     /**
@@ -384,6 +474,7 @@ public class Config {
                 + ", checkers=" + checkers
                 + ", entryAddress='" + entryAddress + '\''
                 + ", timeout=" + timeout
+                + ", maxContexts=" + maxContexts
                 + ", isEnableZ3=" + isEnableZ3
                 + ", z3Tactics=" + z3Tactics
                 + ", externalMapPath=" + externalMapPath

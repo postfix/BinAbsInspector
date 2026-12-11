@@ -20,6 +20,9 @@ import com.bai.solver.PcodeSupportInventory.Category;
 import com.bai.solver.PcodeSupportInventory.OpcodeClassification;
 import com.bai.solver.SolverResult.DiagnosticTemplate;
 import com.bai.solver.SolverResult.SolverOutcome;
+import com.bai.util.Architecture;
+import com.bai.util.Config;
+import com.bai.util.GhidraAbiAdapter;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
 import com.bai.util.RunSession;
@@ -34,11 +37,13 @@ import com.microsoft.z3.Optimize.Handle;
 import com.microsoft.z3.Params;
 import com.microsoft.z3.Status;
 import com.microsoft.z3.Z3Exception;
+import ghidra.program.flatapi.FlatProgramAPI;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.Varnode;
 import java.lang.ref.Cleaner;
@@ -282,6 +287,8 @@ public class ConstraintSolver implements AutoCloseable {
         this.legacyCondition = condition;
         if (instructions != null && !instructions.isEmpty()) {
             List<BlockInstrOps> blockOps = new ArrayList<>(instructions.size());
+            PurePcodeTransfer replayTransfer = null;
+            AbsEnv runningEnv = null;
             for (Instruction inst : instructions) {
                 if (inst == null) {
                     continue;
@@ -290,7 +297,18 @@ public class ConstraintSolver implements AutoCloseable {
                 PcodeOp[] ops = pcodeView != null && addr != null
                         ? getOpsFromView(addr)
                         : inst.getPcode(true);
-                AbsEnv env = context != null && addr != null ? context.getValueBefore(addr) : new AbsEnv();
+                AbsEnv env = resolveBlockStepIncomingEnv(context, addr, blockOps);
+                if (env == null) {
+                    if (replayTransfer == null && !blockOps.isEmpty()) {
+                        replayTransfer = createReplayTransfer(context);
+                    }
+                    BlockInstrOps prev = blockOps.get(blockOps.size() - 1);
+                    AbsEnv base = runningEnv != null ? runningEnv : prev.incomingEnv();
+                    runningEnv = stepInstructionOutEnv(replayTransfer, prev, base);
+                    env = runningEnv;
+                } else {
+                    runningEnv = null;
+                }
                 blockOps.add(new BlockInstrOps(addr, ops != null ? List.of(ops) : List.of(), env));
             }
             initializeFromBlockOps(blockOps, context);
@@ -436,6 +454,8 @@ public class ConstraintSolver implements AutoCloseable {
         }
 
         List<BlockInstrOps> blockOps = new ArrayList<>();
+        PurePcodeTransfer replayTransfer = null;
+        AbsEnv runningEnv = null;
         Address cur = addressRange.getMinAddress();
         Address max = addressRange.getMaxAddress();
         while (cur != null && cur.compareTo(max) <= 0) {
@@ -443,7 +463,18 @@ public class ConstraintSolver implements AutoCloseable {
             if (opCodes == null) {
                 break;
             }
-            AbsEnv incomingEnv = context != null ? context.getValueBefore(cur) : new AbsEnv();
+            AbsEnv incomingEnv = resolveBlockStepIncomingEnv(context, cur, blockOps);
+            if (incomingEnv == null) {
+                if (replayTransfer == null && !blockOps.isEmpty()) {
+                    replayTransfer = createReplayTransfer(context);
+                }
+                BlockInstrOps prev = blockOps.get(blockOps.size() - 1);
+                AbsEnv base = runningEnv != null ? runningEnv : prev.incomingEnv();
+                runningEnv = stepInstructionOutEnv(replayTransfer, prev, base);
+                incomingEnv = runningEnv;
+            } else {
+                runningEnv = null;
+            }
             blockOps.add(new BlockInstrOps(cur, List.of(opCodes), incomingEnv));
             Instruction next = GlobalState.flatAPI != null ? GlobalState.flatAPI.getInstructionAfter(cur) : null;
             if (next == null) {
@@ -452,6 +483,59 @@ public class ConstraintSolver implements AutoCloseable {
             cur = next.getAddress();
         }
         initializeFromBlockOps(blockOps, context);
+    }
+
+    private AbsEnv resolveBlockStepIncomingEnv(
+            Context ctx,
+            Address cur,
+            List<BlockInstrOps> priorOps) {
+        if (ctx == null || cur == null) {
+            return new AbsEnv();
+        }
+        AbsEnv direct = ctx.getValueBeforeOrNull(cur);
+        if (direct != null) {
+            return direct;
+        }
+        if (ctx.hasAnyInValues()) {
+            if (priorOps.isEmpty()) {
+                AbsEnv rec = ctx.getValueBeforeOrReconstruct(cur, pcodeView, null);
+                return rec != null ? rec : new AbsEnv();
+            }
+            return null;
+        }
+        return ctx.getValueBefore(cur);
+    }
+
+    private AbsEnv stepInstructionOutEnv(
+            PurePcodeTransfer replayTransfer, BlockInstrOps prev, AbsEnv baseEnv) {
+        if (replayTransfer != null && prev.address() != null) {
+            return replayTransfer.executeInstruction(prev.address(), new AbsEnv(baseEnv)).outEnv();
+        }
+        return new AbsEnv(baseEnv);
+    }
+
+    private PurePcodeTransfer createReplayTransfer(Context ctx) {
+        Program program = (ctx != null && ctx.getFunction() != null)
+                ? ctx.getFunction().getProgram()
+                : GlobalState.currentProgram;
+        if (program == null) {
+            return null;
+        }
+        FlatProgramAPI flatApi = GlobalState.flatAPI != null
+                ? GlobalState.flatAPI
+                : new FlatProgramAPI(program);
+        FrozenPcodeView effectiveView = pcodeView != null ? pcodeView : new FrozenPcodeView(flatApi);
+        Architecture arch = GlobalState.arch != null ? GlobalState.arch : new Architecture(program);
+        Config cfgObj = GlobalState.config != null ? GlobalState.config : new Config();
+        GhidraAbiAdapter abi = runSession != null && runSession.getAbiAdapter() != null
+                ? runSession.getAbiAdapter()
+                : GhidraAbiAdapter.createLegacy(program);
+        boolean writableGlobals = runSession == null || runSession.isWritableGlobalsImageBytes();
+        boolean z3Enabled = runSession != null ? runSession.isZ3Enabled() : cfgObj.isEnableZ3();
+        ReadOnlyRunContext roCtx = new ReadOnlyRunContext(
+                program, flatApi, arch, abi, effectiveView, runSession,
+                cfgObj.getK(), cfgObj.getCallStringK(), z3Enabled, writableGlobals);
+        return PurePcodeTransfer.forReplay(ctx, roCtx, effectiveView, null, OpFactObserver.NOOP);
     }
 
     private PcodeOp[] getOpsFromView(Address addr) {

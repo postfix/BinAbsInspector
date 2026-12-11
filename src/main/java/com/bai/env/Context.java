@@ -1,21 +1,39 @@
 package com.bai.env;
 
+import com.bai.contract.Identities.ScopeId;
+import com.bai.contract.StatusEnums.DiagnosticCode;
+import com.bai.contract.StatusEnums.DiagnosticSeverity;
 import com.bai.env.TaintMap.OriginKind;
 import com.bai.env.funcs.externalfuncs.ExternalFunctionBase;
 import com.bai.env.region.Local;
 import com.bai.solver.CFG;
+import com.bai.solver.FrozenPcodeView;
+import com.bai.solver.FrozenPcodeView.FrozenInstructionOps;
+import com.bai.solver.OpFactObserver;
 import com.bai.solver.PcodeVisitor;
+import com.bai.solver.PurePcodeTransfer;
+import com.bai.solver.ReadOnlyRunContext;
 import com.bai.solver.Worklist;
+import com.bai.util.Architecture;
+import com.bai.util.Config;
+import com.bai.util.GhidraAbiAdapter;
 import com.bai.util.GlobalState;
 import com.bai.util.Logging;
+import com.bai.util.RunSession;
 import com.bai.util.Utils;
+import ghidra.program.flatapi.FlatProgramAPI;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Program;
+import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.pcode.Varnode;
 import ghidra.util.task.TaskMonitor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +78,7 @@ public class Context {
 
     private final Map<Address, AbsEnv> inValues = new HashMap<>();
 
-    private final Map<Address, AbsEnv> outValues = new HashMap<>();
+    private Map<Address, AbsEnv> outValues;
 
     private KSet oldSpKSet = new KSet(GlobalState.arch.getDefaultPointerSize() * 8);
 
@@ -94,7 +112,7 @@ public class Context {
      * Get a map with addresses and their "after" abstract environments under this context.
      */
     public Map<Address, AbsEnv> getAbsEnvOut() {
-        return outValues;
+        return outValues != null ? outValues : Collections.emptyMap();
     }
 
     /**
@@ -263,30 +281,294 @@ public class Context {
      */
     public void setValueAfter(Address addr, AbsEnv env) {
         Objects.requireNonNull(env, "env");
+        if (outValues == null) {
+            outValues = new HashMap<>();
+        }
         outValues.put(addr, env);
     }
 
     /**
+     * Returns {@code true} if at least one entry is stored in {@code inValues}.
+     */
+    public boolean hasAnyInValues() {
+        return !inValues.isEmpty();
+    }
+
+    /**
      * Get the abstract environment before an address under this context,
-     * or {@code null} ({@code ⊥_env}) if the address has not yet been reached.
+     * or {@code null} ({@code ⊥_env}) if the address is not stored directly in {@code inValues}.
      */
     public AbsEnv getValueBeforeOrNull(Address addr) {
         return inValues.get(addr);
     }
 
     /**
-     * Get the abstract environment before an address under this context.
+     * Get the abstract environment before an address under this context, reconstructing
+     * straight-line compacted interior addresses from their enclosing block leader.
      */
     public AbsEnv getValueBefore(Address addr) {
         AbsEnv existing = inValues.get(addr);
-        return existing != null ? existing : new AbsEnv();
+        if (existing != null) {
+            return existing;
+        }
+        AbsEnv reconstructed = reconstructValueBeforeOrNull(addr, null, null);
+        return reconstructed != null ? reconstructed : new AbsEnv();
+    }
+
+    /**
+     * Returns the stored or reconstructed "before" {@link AbsEnv} for {@code addr} using the
+     * supplied {@link FrozenPcodeView} and {@link ReadOnlyRunContext}, or {@code null} if unreachable.
+     */
+    public AbsEnv getValueBeforeOrReconstruct(
+            Address addr, FrozenPcodeView pcodeView, ReadOnlyRunContext runCtx) {
+        AbsEnv existing = inValues.get(addr);
+        if (existing != null) {
+            return existing;
+        }
+        return reconstructValueBeforeOrNull(addr, pcodeView, runCtx);
     }
 
     /**
      * Get the abstract environment after an address under this context.
      */
     public AbsEnv getValueAfter(Address addr) {
-        return outValues.get(addr);
+        return outValues != null ? outValues.get(addr) : null;
+    }
+
+    /**
+     * Returns {@code true} if {@code addr} must be retained in {@code inValues} (function entry,
+     * CFG merge/split boundary, predecessor with {@code succs.size() != 1} or control/call op,
+     * or a {@code CALL}/{@code CALLIND} instruction itself).
+     */
+    public static boolean isRetainedAddress(
+            CFG cfg, Function fn, Address addr, FrozenPcodeView pcodeView) {
+        if (addr == null || cfg == null) {
+            return true;
+        }
+        if (fn != null && addr.equals(fn.getEntryPoint())) {
+            return true;
+        }
+        List<Address> preds = cfg.getPreds(addr);
+        if (preds == null || preds.size() != 1) {
+            return true;
+        }
+        Address pred = preds.get(0);
+        if (pred == null) {
+            return true;
+        }
+        List<Address> predSuccs = cfg.getSuccs(pred);
+        if (predSuccs == null || predSuccs.size() != 1) {
+            return true;
+        }
+        if (hasCallOp(addr, pcodeView, fn)) {
+            return true;
+        }
+        return hasBoundaryControlOp(pred, pcodeView, fn);
+    }
+
+    /**
+     * Returns the unique straight-line non-retained CFG successor of {@code addr} within the
+     * current function, or {@code null} when {@code addr} ends a compacted straight-line run.
+     */
+    public Address nextNonRetainedSuccessor(CFG cfg, Address addr, FrozenPcodeView pcodeView) {
+        if (cfg == null || addr == null || function == null) {
+            return null;
+        }
+        if (hasBoundaryControlOp(addr, pcodeView, function)) {
+            return null;
+        }
+        List<Address> succs = cfg.getSuccs(addr);
+        if (succs == null || succs.size() != 1) {
+            return null;
+        }
+        Address succ = succs.get(0);
+        if (succ == null || succ.equals(addr)) {
+            return null;
+        }
+        if (function.getBody() != null && !function.getBody().contains(succ)) {
+            return null;
+        }
+        if (inValues.containsKey(succ)) {
+            return null;
+        }
+        return isRetainedAddress(cfg, function, succ, pcodeView) ? null : succ;
+    }
+
+    private AbsEnv reconstructValueBeforeOrNull(
+            Address addr, FrozenPcodeView pcodeView, ReadOnlyRunContext runCtx) {
+        if (addr == null || function == null || inValues.isEmpty()) {
+            return null;
+        }
+        Program program = function.getProgram();
+        if (program == null || program.getListing() == null) {
+            return null;
+        }
+        CFG cfg = CFG.getCFG(function);
+        if (cfg == null || !cfg.containsNode(addr)) {
+            return null;
+        }
+
+        List<Address> chain = new ArrayList<>();
+        Set<Address> visited = new HashSet<>();
+        visited.add(addr);
+        Address cur = addr;
+        AbsEnv leaderEnv = null;
+
+        while (true) {
+            List<Address> preds = cfg.getPreds(cur);
+            if (preds == null || preds.size() != 1) {
+                break;
+            }
+            Address pred = preds.get(0);
+            if (pred == null || !visited.add(pred)) {
+                break;
+            }
+            List<Address> predSuccs = cfg.getSuccs(pred);
+            if (predSuccs == null || predSuccs.size() != 1) {
+                break;
+            }
+            if (hasBoundaryControlOp(pred, pcodeView, function)) {
+                break;
+            }
+            chain.add(pred);
+            AbsEnv predEnv = inValues.get(pred);
+            if (predEnv != null) {
+                leaderEnv = predEnv;
+                break;
+            }
+            cur = pred;
+        }
+        if (leaderEnv == null) {
+            return null;
+        }
+
+        FlatProgramAPI flatApi = GlobalState.flatAPI != null
+                ? GlobalState.flatAPI
+                : new FlatProgramAPI(program);
+        FrozenPcodeView effectiveView = pcodeView != null ? pcodeView : new FrozenPcodeView(flatApi);
+        ReadOnlyRunContext effectiveRunCtx = runCtx;
+        if (effectiveRunCtx == null) {
+            Architecture arch = GlobalState.arch != null ? GlobalState.arch : new Architecture(program);
+            Config cfgObj = GlobalState.config != null ? GlobalState.config : new Config();
+            GhidraAbiAdapter abi = GlobalState.runSession != null
+                    && GlobalState.runSession.getAbiAdapter() != null
+                    ? GlobalState.runSession.getAbiAdapter()
+                    : GhidraAbiAdapter.createLegacy(program);
+            boolean writableGlobals = GlobalState.runSession == null
+                    || GlobalState.runSession.isWritableGlobalsImageBytes();
+            boolean z3Enabled = GlobalState.runSession != null
+                    ? GlobalState.runSession.isZ3Enabled()
+                    : cfgObj.isEnableZ3();
+            effectiveRunCtx = new ReadOnlyRunContext(
+                    program,
+                    flatApi,
+                    arch,
+                    abi,
+                    effectiveView,
+                    GlobalState.runSession,
+                    cfgObj.getK(),
+                    cfgObj.getCallStringK(),
+                    z3Enabled,
+                    writableGlobals);
+        }
+
+        PurePcodeTransfer transfer = PurePcodeTransfer.forReplay(
+                this, effectiveRunCtx, effectiveView, null, OpFactObserver.NOOP);
+        AbsEnv env = new AbsEnv(leaderEnv);
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            env = transfer.executeInstruction(chain.get(i), env).outEnv();
+        }
+        return env;
+    }
+
+    private static boolean hasCallOp(Address addr, FrozenPcodeView pcodeView, Function fn) {
+        if (addr == null) {
+            return false;
+        }
+        if (pcodeView != null) {
+            FrozenInstructionOps frozen = pcodeView.get(addr);
+            if (frozen == null) {
+                return false;
+            }
+            for (int i = 0; i < frozen.opCount(); i++) {
+                int opcode = frozen.op(i).getOpcode();
+                if (opcode == PcodeOp.CALL || opcode == PcodeOp.CALLIND) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        PcodeOp[] ops = fetchOpsFallback(addr, fn);
+        if (ops == null) {
+            return false;
+        }
+        for (PcodeOp op : ops) {
+            if (op == null) {
+                continue;
+            }
+            int opcode = op.getOpcode();
+            if (opcode == PcodeOp.CALL || opcode == PcodeOp.CALLIND) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasBoundaryControlOp(Address addr, FrozenPcodeView pcodeView, Function fn) {
+        if (addr == null) {
+            return true;
+        }
+        if (pcodeView != null) {
+            FrozenInstructionOps frozen = pcodeView.get(addr);
+            if (frozen == null) {
+                return true;
+            }
+            for (int i = 0; i < frozen.opCount(); i++) {
+                if (isBoundaryControlPcodeOp(frozen.op(i), addr)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        PcodeOp[] ops = fetchOpsFallback(addr, fn);
+        if (ops == null) {
+            return true;
+        }
+        for (PcodeOp op : ops) {
+            if (op != null && isBoundaryControlPcodeOp(op, addr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBoundaryControlPcodeOp(PcodeOp op, Address addr) {
+        int opcode = op.getOpcode();
+        if (opcode == PcodeOp.CALL
+                || opcode == PcodeOp.CALLIND
+                || opcode == PcodeOp.BRANCHIND
+                || opcode == PcodeOp.RETURN) {
+            return true;
+        }
+        if (opcode == PcodeOp.BRANCH || opcode == PcodeOp.CBRANCH) {
+            Varnode target = op.getNumInputs() > 0 ? op.getInput(0) : null;
+            return target == null
+                    || (!target.isConstant()
+                            && !(target.isAddress() && addr.equals(target.getAddress())));
+        }
+        return false;
+    }
+
+    private static PcodeOp[] fetchOpsFallback(Address addr, Function fn) {
+        if (fn != null && fn.getProgram() != null && fn.getProgram().getListing() != null) {
+            Instruction inst = fn.getProgram().getListing().getInstructionAt(addr);
+            return inst != null ? inst.getPcode(true) : null;
+        }
+        if (GlobalState.flatAPI != null) {
+            Instruction inst = GlobalState.flatAPI.getInstructionAt(addr);
+            return inst != null ? inst.getPcode(true) : null;
+        }
+        return null;
     }
 
     /**
@@ -581,6 +863,31 @@ public class Context {
             ctx.activeCallStackLocals.addAll(newCtx.activeCallStackLocals);
             return ctx;
         }
+
+        int maxContexts = GlobalState.config != null
+                ? GlobalState.config.getMaxContexts()
+                : Config.DEFAULT_MAX_CONTEXTS;
+        if (maxContexts > 0 && pool.size() >= maxContexts) {
+            Context zeroCfaKey = new Context(tf);
+            Context overflowCtx = pool.get(zeroCfaKey);
+            if (overflowCtx == null) {
+                overflowCtx = zeroCfaKey;
+                pool.put(overflowCtx, overflowCtx);
+            }
+            overflowCtx.markCallStringTruncated();
+            overflowCtx.activeCallStackLocals.addAll(newCtx.activeCallStackLocals);
+            RunSession session = GlobalState.runSession;
+            if (session != null) {
+                session.getDiagnosticCollector().emit(
+                        DiagnosticCode.CONVERGENCE_BUDGET_EXCEEDED,
+                        DiagnosticSeverity.WARNING,
+                        "Context pool limit reached (maxContexts=" + maxContexts
+                                + "); falling back to 0-CFA merged context",
+                        ScopeId.run());
+            }
+            return overflowCtx;
+        }
+
         pool.put(newCtx, newCtx);
         return newCtx;
     }
@@ -697,14 +1004,28 @@ public class Context {
         Future<?> future = executor.submit(task);
         try {
             future.get(timeout, TimeUnit.SECONDS);
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            cancelled = true;
+            future.cancel(true);
+            Logging.error(ExceptionUtils.getStackTrace(e));
+        } catch (ExecutionException e) {
             Logging.error(ExceptionUtils.getStackTrace(e));
         } catch (TimeoutException e) {
             Logging.error("Timeout at " + java.time.LocalTime.now() + ". Analysis terminated...");
             timedOut = true;
+            cancelled = true;
             future.cancel(true);
+        } finally {
+            executor.shutdownNow();
+            try {
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    Logging.warn("Solver worker thread did not terminate within 5s after cancellation");
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
         }
-        executor.shutdown();
     }
 
 }
